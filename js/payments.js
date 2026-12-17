@@ -1,18 +1,32 @@
+
 import { auth } from "./firebase-config.js";
 import { PAYMENT_API_BASE_URL } from "./payment-config.js";
+
+console.log("SkillConnect Payment API:", PAYMENT_API_BASE_URL);
+
 let checkoutScript;
 
 async function paymentApi(path, body) {
-  const baseUrl = String(PAYMENT_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  const baseUrl = String(PAYMENT_API_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+
+  console.log("Payment request:", `${baseUrl}${path}`);
+
   if (!baseUrl) {
-    throw new Error("The payment API URL is not configured. Choose Cash on Delivery or contact support.");
+    throw new Error(
+      "Payment API URL is empty. Check js/payment-config.js"
+    );
   }
+
   if (!auth?.currentUser) {
     throw new Error("Sign in again before starting payment.");
   }
 
   const token = await auth.currentUser.getIdToken();
+
   let response;
+
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method: "POST",
@@ -23,43 +37,32 @@ async function paymentApi(path, body) {
       body: JSON.stringify(body)
     });
   } catch (error) {
-    console.error("Could not reach the payment API:", {
-      endpoint: path,
-      apiBaseUrl: baseUrl,
-      error
-    });
-    throw new Error("Could not reach the payment server. Check its URL, status, and allowed website origins.");
+    console.error("Payment connection failed:", error);
+    throw new Error(
+      "Could not reach the payment server. Check Render and CORS settings."
+    );
   }
 
   let result;
+
   try {
     result = await response.json();
-  } catch (error) {
-    console.error("The payment API returned an unreadable response:", {
-      endpoint: path,
-      status: response.status,
-      error
-    });
-    throw new Error(`The payment server returned an invalid response (${response.status}).`);
+  } catch {
+    throw new Error(
+      `Invalid payment server response: ${response.status}`
+    );
   }
+
   if (!response.ok) {
-    const code = result?.error?.code;
-    const message = result?.error?.message;
-    const isModulePayment = path.includes("/module-");
-    if (code === "failed-precondition" && /online payments are not configured/i.test(message || "")) {
-      throw new Error(isModulePayment
-        ? "Razorpay is not configured. No payment or activation was recorded; retry later or contact support."
-        : "Your booking is saved as awaiting payment, but Razorpay is not configured. Retry later, or cancel it in My Bookings and choose Cash on Delivery.");
-    }
-    if (code === "not-found" && /payment/i.test(message || "")) {
-      throw new Error(isModulePayment
-        ? "The payment service is unavailable. No payment or activation was recorded; retry later or contact support."
-        : "Your booking is saved as awaiting payment, but the payment server is unavailable. Retry later, or cancel it in My Bookings and choose Cash on Delivery.");
-    }
-    throw new Error(message || `The payment server returned an error (${response.status}).`);
+    throw new Error(
+      result?.error?.message ||
+      `Payment server error: ${response.status}`
+    );
   }
+
   return result;
 }
+
 
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve();
