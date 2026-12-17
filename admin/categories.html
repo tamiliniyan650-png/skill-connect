@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Categories | SkillConnect Admin</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">SkillConnect</a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html">Overview</a><a class="active" href="categories.html">Categories</a>
+        <a href="bookings.html">Bookings</a>
+        <a href="transactions.html">Transactions</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><strong>Category management</strong><button class="icon-button" data-signout>Sign out</button></header>
+      <section class="dashboard-content">
+        <div class="module-heading"><div><h1>Professional categories</h1><p class="muted">Manage the work areas shown on provider profiles.</p></div>
+          <div><button class="btn btn-outline" id="addStandardCategories" type="button">Add standard categories</button>
+            <button class="btn btn-primary" id="addCategory" type="button">+ Add category</button></div></div>
+        <div class="module-toolbar">
+          <label class="sr-only" for="categorySearch">Search categories</label>
+          <input class="input" id="categorySearch" type="search" placeholder="Search categories">
+          <select class="input" id="categoryStatus" aria-label="Filter by category status">
+            <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <p class="module-message" id="categoryMessage" role="status">Connecting to Firestore…</p>
+        <article class="card table-wrap"><div class="card-body" id="categoryTable"></div></article>
+        <div class="module-pager" id="categoryPager"></div>
+      </section>
+    </main>
+  </div>
+  <dialog class="module-dialog" id="categoryDialog">
+    <form id="categoryForm" method="dialog">
+      <div class="dialog-heading"><h2 id="categoryDialogTitle">Add category</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <input type="hidden" name="id">
+      <div class="field"><label for="categoryName">Name</label><input id="categoryName" name="name" maxlength="80" required></div>
+      <div class="field"><label for="categoryDescription">Description</label><textarea id="categoryDescription" name="description" maxlength="500" rows="3"></textarea></div>
+      <div class="field"><label for="categoryCommission">Commission (%)</label><input id="categoryCommission" name="commission" type="number" min="0" max="100" step="0.1" value="10" required></div>
+      <div class="field"><label for="categoryGuidance">Verification evidence suggestions (optional)</label><textarea id="categoryGuidance" name="verificationSuggestions" maxlength="600" rows="3" placeholder="Guidance only; do not enter private identity information."></textarea></div>
+      <label class="module-check"><input name="active" type="checkbox" checked> Active and available to providers</label>
+      <p class="module-form-error" id="categoryFormError" role="alert"></p>
+      <div class="dialog-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Save category</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="../js/admin-catalog.js"></script>
+</body>
+</html>

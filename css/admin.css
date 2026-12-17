@@ -1,0 +1,22 @@
+.admin-danger-zone { border:1px solid #FECACA; background:#FFF7F7; border-radius:12px; padding:16px; }
+.verification-admin-table { min-width:900px; }
+.verification-admin-table td { vertical-align:top; }
+.verification-admin-table .status { display:inline-block; padding:6px 10px; border-radius:20px; font-size:12px; font-weight:700; background:#FEF3C7; color:#92400E; }
+.verification-admin-table .status-approved { background:#DCFCE7; color:#166534; }
+.verification-admin-table .status-rejected { background:#FEE2E2; color:#991B1B; }
+.verification-admin-table td small { display:block; margin-top:4px; color:var(--muted); overflow-wrap:anywhere; }
+.verification-review-details { min-width:220px; }
+.verification-review-details summary { color:var(--royal); cursor:pointer; font-weight:750; }
+.verification-review-content { display:grid; gap:14px; min-width:min(760px,75vw); max-width:860px; padding:16px 0; white-space:normal; }
+.verification-review-content section { padding-bottom:12px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.verification-review-content h3 { margin:0 0 7px; font-size:15px; }
+.verification-review-content p { margin:5px 0; line-height:1.5; }
+.verification-review-content ul { margin:5px 0; padding-left:20px; }
+.admin-verification-image { display:block; max-width:220px; max-height:180px; margin:8px 0; object-fit:contain; border:1px solid var(--border); border-radius:8px; background:#F8FAFC; }
+.verification-review-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.document-actions { display:flex; flex-wrap:wrap; gap:5px; }
+.status-under_review,.status-resubmission_required { background:#E0E7FF; color:#3730A3; }
+@media (max-width:720px) {
+  .verification-review-content { min-width:260px; }
+  .verification-tools > * { width:100%; max-width:none; }
+}

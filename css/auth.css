@@ -1,0 +1,15 @@
+.auth-page { min-height:100vh; display:grid; grid-template-columns:1fr 1fr; background:white; }
+.auth-aside { background:var(--navy); color:white; padding:60px; display:flex; flex-direction:column; justify-content:space-between; }
+.auth-aside h1 { max-width:520px; font-size:48px; line-height:1.1; }
+.auth-aside p { color:#CBD5E1; line-height:1.7; }
+.auth-main { display:grid; place-items:center; padding:40px; }
+.auth-card { width:min(440px,100%); }
+.auth-card h2 { color:var(--navy); font-size:32px; margin-bottom:6px; }
+.role-picker { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin:18px 0; }
+.role-option { border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; align-items:center; gap:10px; cursor:pointer; }
+.role-option.selected { border-color:var(--royal); background:#EFF6FF; }
+.auth-divider { display:flex; align-items:center; gap:12px; margin:18px 0; color:var(--muted); font-size:13px; }
+.auth-divider::before,.auth-divider::after { content:""; height:1px; flex:1; background:var(--border); }
+.btn-google { display:flex; align-items:center; justify-content:center; gap:10px; background:white; color:#1F2937; border:1px solid var(--border); }
+.btn-google:hover { background:#F8FAFC; }
+.google-mark { font-weight:800; font-size:19px; color:#4285F4; line-height:1; }

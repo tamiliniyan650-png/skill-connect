@@ -1,0 +1,1831 @@
+import { createHash, createPrivateKey, randomUUID } from "node:crypto";
+import cors from "cors";
+import dotenv from "dotenv";
+import express from "express";
+import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import Razorpay from "razorpay";
+import { loadFirebaseServiceAccount } from "./firebase-config.js";
+import { signatureMatches } from "./payment-crypto.js";
+import { errorText, razorpayOrderFailure } from "./payment-errors.js";
+import { processRazorpayBookingWebhook } from "./razorpay-webhook.js";
+
+const serverFile = fileURLToPath(import.meta.url);
+const serverDirectory = path.dirname(serverFile);
+const dotenvResult = dotenv.config({ path: path.join(serverDirectory, ".env") });
+if (dotenvResult.error && dotenvResult.error.code !== "ENOENT") {
+  console.error("Could not load the payment backend .env file:", dotenvResult.error.message);
+}
+
+function initializeFirebaseAdmin() {
+  if (getApps().some(app => app.name === "[DEFAULT]")) return;
+
+  let stage = "configuration";
+  try {
+    const serviceAccount = loadFirebaseServiceAccount({
+      serviceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+      serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH
+    });
+    if (serviceAccount) {
+      stage = "private key";
+      createPrivateKey(serviceAccount.private_key);
+    }
+    stage = "Firebase Admin";
+    const firebaseAppOptions = serviceAccount
+      ? { credential: cert(serviceAccount) }
+      : { credential: applicationDefault() };
+    initializeApp(firebaseAppOptions);
+  } catch (error) {
+    const safeConfigurationMessages = new Set([
+      "FIREBASE_SERVICE_ACCOUNT_PATH does not point to a readable service account JSON file.",
+      "FIREBASE_SERVICE_ACCOUNT_PATH points to an empty file.",
+      "Firebase service account JSON must be valid and include type, project_id, private_key, and client_email."
+    ]);
+    let detail = "Firebase Admin rejected the configured credentials.";
+    if (stage === "private key") {
+      detail = "The service-account private_key is not a valid PEM private key.";
+    } else if (stage === "configuration") {
+      detail = error instanceof Error && safeConfigurationMessages.has(error.message)
+        ? error.message
+        : "Check FIREBASE_SERVICE_ACCOUNT_PATH and the service-account JSON file.";
+    }
+    console.error(`Firebase Admin initialization failed: ${detail}`);
+    throw new Error("Firebase Admin initialization failed; server startup aborted.");
+  }
+}
+
+initializeFirebaseAdmin();
+
+const db = getFirestore();
+const api = express();
+const PORT = Number(process.env.PORT || 3001);
+const localOrigins = [
+  "http://localhost:5000",
+  "http://localhost:5500",
+  "http://127.0.0.1:5000",
+  "http://127.0.0.1:5500"
+];
+const allowedOrigins = new Set([
+  ...localOrigins,
+  ...(process.env.FRONTEND_ORIGINS || "")
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean)
+]);
+
+class ApiError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = ({
+      unauthenticated: 401,
+      "invalid-argument": 400,
+      "not-found": 404,
+      "permission-denied": 403,
+      "failed-precondition": 409,
+      "already-exists": 409,
+      aborted: 409,
+      unavailable: 503
+    })[code] || 500;
+  }
+}
+
+api.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) callback(null, true);
+    else {
+      console.warn("Rejected payment API origin:", origin);
+      callback(new ApiError("permission-denied", "This website is not allowed to use the payment API."));
+    }
+  }
+}));
+api.use(express.json({
+  limit: "32kb",
+  verify(request, _response, body) {
+    request.rawBody = Buffer.from(body);
+  }
+}));
+
+function requireUser(request) {
+  if (!request.user?.uid) {
+    throw new ApiError("unauthenticated", "Sign in before starting payment.");
+  }
+  return request.user.uid;
+}
+
+function requireBookingId(value) {
+  if (typeof value !== "string" || !/^BK[A-Za-z0-9_-]{1,128}$/.test(value)) {
+    throw new ApiError("invalid-argument", "A valid booking ID is required.");
+  }
+  return value;
+}
+
+function requireQuotationId(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+    throw new ApiError("invalid-argument", "A valid quotation ID is required.");
+  }
+  return value;
+}
+
+function requireModuleId(value, label, minLength = 1) {
+  if (typeof value !== "string" || value.length < minLength
+    || value.length > 80 || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new ApiError("invalid-argument", `A valid ${label} is required.`);
+  }
+  return value;
+}
+
+async function requireVerifiedProvider(userId) {
+  const [userSnapshot, providerSnapshot] = await Promise.all([
+    db.doc(`users/${userId}`).get(),
+    db.doc(`providers/${userId}`).get()
+  ]);
+  if (String(userSnapshot.data()?.role || "").trim() !== "Service Provider") {
+    throw new ApiError("permission-denied", "Only providers can manage provider purchases.");
+  }
+  const provider = providerSnapshot.data();
+  if (!providerSnapshot.exists || provider.approvalStatus !== "approved"
+    || provider.verificationStatus !== "verified") {
+    throw new ApiError("failed-precondition", "A verified provider account is required.");
+  }
+  return provider;
+}
+
+function validPrice(amount) {
+  const paise = Math.round(Number(amount) * 100);
+  if (!Number.isSafeInteger(paise) || paise < 100 || paise > 1000000000) {
+    throw new ApiError("failed-precondition", "The configured price is invalid.");
+  }
+  return paise;
+}
+
+export async function createFeaturedRequest(request) {
+  const userId = requireUser(request);
+  const packageId = requireModuleId(request.body?.packageId, "featured package ID");
+  const requestId = `FL_${createHash("sha256").update(`${userId}:${packageId}`).digest("hex")}`;
+  const userRef = db.doc(`users/${userId}`);
+  const providerRef = db.doc(`providers/${userId}`);
+  const packageRef = db.doc(`featuredPackages/${packageId}`);
+  const requestRef = db.doc(`featuredRequests/${requestId}`);
+  const listingRef = db.doc(`featuredListings/${userId}`);
+
+  await db.runTransaction(async transaction => {
+    const [userSnapshot, providerSnapshot, packageSnapshot, requestSnapshot, listingSnapshot] =
+      await Promise.all([
+        transaction.get(userRef),
+        transaction.get(providerRef),
+        transaction.get(packageRef),
+        transaction.get(requestRef),
+        transaction.get(listingRef)
+      ]);
+    const provider = providerSnapshot.data();
+    if (userSnapshot.data()?.role !== "Service Provider"
+      || !providerSnapshot.exists
+      || provider.approvalStatus !== "approved"
+      || provider.verificationStatus !== "verified") {
+      throw new ApiError("failed-precondition", "A verified provider account is required to request a featured listing.");
+    }
+    if (!packageSnapshot.exists || packageSnapshot.data().active !== true) {
+      throw new ApiError("failed-precondition", "This featured package is no longer available.");
+    }
+
+    const featuredPackage = packageSnapshot.data();
+    const price = Number(featuredPackage.price);
+    const durationDays = Number(featuredPackage.durationDays);
+    validPrice(price);
+    if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+      throw new ApiError("failed-precondition", "The featured package has an invalid duration.");
+    }
+    const now = Timestamp.now();
+    const existing = requestSnapshot.data();
+    const existingIsActive = existing?.status === "ACTIVE"
+      && existing.expiresAt?.toMillis?.() > now.toMillis();
+    if (existing && (["PENDING", "APPROVED", "PAYMENT_PENDING"].includes(existing.status)
+      || existingIsActive)) {
+      throw new ApiError("already-exists", "You already have an active or pending request for this package.");
+    }
+    const activeListing = listingSnapshot.data();
+    if (listingSnapshot.exists && activeListing.status === "ACTIVE"
+      && activeListing.expiresAt?.toMillis?.() > now.toMillis()) {
+      throw new ApiError("already-exists", "You already have an active featured listing.");
+    }
+
+    const providerName = String(provider.business || provider.name || userSnapshot.data()?.name || "").trim();
+    if (!providerName) {
+      throw new ApiError("failed-precondition", "Add a provider or business name before requesting a featured listing.");
+    }
+    transaction.set(requestRef, {
+      providerId: userId,
+      providerName,
+      packageId,
+      packageName: String(featuredPackage.name || packageId),
+      price,
+      durationDays,
+      status: "PENDING",
+      approvalStatus: "PENDING",
+      paymentStatus: "UNPAID",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+
+  return { requestId, status: "PENDING" };
+}
+
+export async function activateFreeSubscription(request) {
+  const userId = requireUser(request);
+  await requireVerifiedProvider(userId);
+  const planId = String(request.body?.planId || "").trim().toUpperCase();
+  const planSnapshot = await db.doc(`subscriptionPlans/${planId}`).get();
+  if (!planSnapshot.exists || planSnapshot.data().active !== true
+    || Number(planSnapshot.data().price) !== 0
+    || !Number.isInteger(Number(planSnapshot.data().durationDays))
+    || Number(planSnapshot.data().durationDays) < 1) {
+    throw new ApiError("failed-precondition", "This free subscription plan is unavailable.");
+  }
+  const subscriptionId = `SUB_${randomUUID()}`;
+  const subscriptionRef = db.doc(`subscriptions/${subscriptionId}`);
+  const activeSubscriptions = db.collection("subscriptions").where("userId", "==", userId);
+  await db.runTransaction(async transaction => {
+    const activeSnapshot = await transaction.get(activeSubscriptions);
+    const now = Timestamp.now();
+    const expiresAt = Timestamp.fromMillis(now.toMillis()
+      + Number(planSnapshot.data().durationDays) * 24 * 60 * 60 * 1000);
+    activeSnapshot.docs.filter(item => item.data().status === "ACTIVE"
+      && item.data().expiresAt?.toMillis?.() > now.toMillis())
+      .forEach(item => transaction.update(item.ref, {
+        status: "SUPERSEDED",
+        updatedAt: FieldValue.serverTimestamp()
+      }));
+    transaction.create(subscriptionRef, {
+      userId,
+      planId,
+      planName: planSnapshot.data().name,
+      amount: 0,
+      paymentMethod: "FREE",
+      status: "ACTIVE",
+      startAt: now,
+      expiresAt,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { subscriptionId, status: "ACTIVE" };
+}
+
+export async function createModulePaymentOrder(request) {
+  const userId = requireUser(request);
+  const provider = await requireVerifiedProvider(userId);
+  const type = String(request.body?.type || "");
+  const resourceId = requireModuleId(request.body?.resourceId, "subscription plan or featured request");
+  const purchaseId = requireModuleId(request.body?.purchaseId, "purchase ID", 16);
+  if (!["SUBSCRIPTION", "FEATURED"].includes(type)) {
+    throw new ApiError("invalid-argument", "Choose a supported purchase type.");
+  }
+  const { client, keyId } = getRazorpay();
+  const orderRef = db.doc(`modulePaymentOrders/${purchaseId}`);
+  const featureRequestRef = type === "FEATURED" ? db.doc(`featuredRequests/${resourceId}`) : null;
+  const listingRef = type === "FEATURED" ? db.doc(`featuredListings/${userId}`) : null;
+  const planRef = type === "SUBSCRIPTION" ? db.doc(`subscriptionPlans/${resourceId}`) : null;
+  const purchase = await db.runTransaction(async transaction => {
+    const orderSnapshot = await transaction.get(orderRef);
+    if (orderSnapshot.exists) {
+      const current = orderSnapshot.data();
+      if (current.userId !== userId || current.type !== type || current.resourceId !== resourceId) {
+        throw new ApiError("failed-precondition", "This purchase ID is already in use.");
+      }
+      if (current.status === "CREATED" && current.orderId) {
+        if (type === "FEATURED") {
+          const [requestSnapshot, listingSnapshot] = await Promise.all([
+            transaction.get(featureRequestRef),
+            transaction.get(listingRef)
+          ]);
+          const listing = listingSnapshot.data();
+          if (!requestSnapshot.exists
+            || requestSnapshot.data().providerId !== userId
+            || requestSnapshot.data().purchaseId !== purchaseId
+            || requestSnapshot.data().status !== "PAYMENT_PENDING"
+            || (listingSnapshot.exists && listing.status === "ACTIVE"
+              && listing.expiresAt?.toMillis?.() > Date.now())
+            || (listingSnapshot.exists && listing.status === "PAYMENT_PENDING"
+              && listing.purchaseId !== purchaseId)) {
+            throw new ApiError("failed-precondition", "This featured payment is no longer available.");
+          }
+          transaction.set(listingRef, {
+            providerId: userId,
+            requestId: resourceId,
+            packageName: requestSnapshot.data().packageName,
+            amount: Number(requestSnapshot.data().price),
+            purchaseId,
+            status: "PAYMENT_PENDING",
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+        return { reuse: true, orderId: current.orderId, amountPaise: current.amountPaise };
+      }
+      if (current.status === "CREATING"
+        && Date.now() - (current.createdAt?.toMillis?.() || Date.now()) < 3 * 60 * 1000) {
+        throw new ApiError("aborted", "A payment order is already being created. Please wait.");
+      }
+      if (["VERIFYING", "VERIFIED"].includes(current.status)) {
+        throw new ApiError("failed-precondition", "This purchase is already being paid or has been paid.");
+      }
+    }
+
+    const resourceSnapshot = type === "FEATURED"
+      ? await transaction.get(featureRequestRef)
+      : await transaction.get(planRef);
+    let amount;
+    let label;
+    let durationDays;
+    if (!resourceSnapshot.exists) {
+      throw new ApiError("not-found", "The selected plan or featured request is unavailable.");
+    }
+    const resource = resourceSnapshot.data();
+    if (type === "SUBSCRIPTION") {
+      if (resource.active !== true || Number(resource.price) <= 0) {
+        throw new ApiError("failed-precondition", "This paid subscription plan is unavailable.");
+      }
+      amount = Number(resource.price);
+      label = String(resource.name || resourceId);
+      durationDays = Number(resource.durationDays);
+    } else {
+      const approvedRequest = resource.status === "APPROVED"
+        || (resource.status === "PAYMENT_PENDING" && resource.purchaseId === purchaseId);
+      if (resource.providerId !== userId || !approvedRequest
+        || resource.approvalStatus !== "APPROVED"
+        || !Number.isFinite(Number(resource.price)) || Number(resource.price) <= 0) {
+        throw new ApiError("failed-precondition", "This featured request is not approved for payment.");
+      }
+      const listingSnapshot = await transaction.get(listingRef);
+      const listing = listingSnapshot.data();
+      if (listingSnapshot.exists && listing.status === "ACTIVE"
+        && listing.expiresAt?.toMillis?.() > Date.now()) {
+        throw new ApiError("failed-precondition", "A featured listing is already active for this provider.");
+      }
+      if (listingSnapshot.exists && listing.status === "PAYMENT_PENDING"
+        && listing.purchaseId !== purchaseId) {
+        throw new ApiError("failed-precondition", "Another featured listing payment is already in progress.");
+      }
+      amount = Number(resource.price);
+      label = String(resource.packageName || resourceId);
+      durationDays = Number(resource.durationDays);
+      transaction.set(listingRef, {
+        providerId: userId,
+        requestId: resourceId,
+        packageName: label,
+        amount,
+        purchaseId,
+        status: "PAYMENT_PENDING",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      transaction.update(featureRequestRef, {
+        status: "PAYMENT_PENDING",
+        approvalStatus: "APPROVED",
+        paymentStatus: "PENDING",
+        purchaseId,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+      throw new ApiError("failed-precondition", "The configured plan duration is invalid.");
+    }
+    const amountPaise = validPrice(amount);
+    const requestId = randomUUID();
+    const orderData = {
+      userId,
+      providerName: String(provider.business || provider.name || ""),
+      type,
+      resourceId,
+      label,
+      durationDays,
+      amount,
+      amountPaise,
+      currency: "INR",
+      status: "CREATING",
+      requestId,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    if (orderSnapshot.exists) transaction.set(orderRef, orderData);
+    else transaction.create(orderRef, orderData);
+    return { reuse: false, amountPaise, requestId };
+  });
+
+  if (purchase.reuse) {
+    return {
+      keyId,
+      orderId: purchase.orderId,
+      amount: purchase.amountPaise,
+      currency: "INR",
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  }
+  try {
+    const order = await client.orders.create({
+      amount: purchase.amountPaise,
+      currency: "INR",
+      receipt: `SC${purchaseId.slice(0, 38)}`,
+      notes: { purchaseId, type, resourceId, userId }
+    });
+    await db.runTransaction(async transaction => {
+      const current = await transaction.get(orderRef);
+      if (!current.exists || current.data().requestId !== purchase.requestId
+        || current.data().status !== "CREATING") {
+        throw new ApiError("aborted", "The payment order changed while it was being created.");
+      }
+      transaction.update(orderRef, {
+        orderId: order.id,
+        status: "CREATED",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    });
+    return {
+      keyId,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  } catch (error) {
+    await db.runTransaction(async transaction => {
+      const [current, featureRequest, listing] = await Promise.all([
+        transaction.get(orderRef),
+        featureRequestRef ? transaction.get(featureRequestRef) : Promise.resolve(null),
+        listingRef ? transaction.get(listingRef) : Promise.resolve(null)
+      ]);
+      if (current.exists && current.data().requestId === purchase.requestId) {
+        transaction.delete(orderRef);
+      }
+      if (featureRequest?.exists && featureRequest.data().purchaseId === purchaseId
+        && featureRequest.data().status === "PAYMENT_PENDING") {
+        transaction.update(featureRequestRef, {
+          status: "APPROVED",
+          approvalStatus: "APPROVED",
+          paymentStatus: "UNPAID",
+          purchaseId: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp()
+        });
+      }
+      if (listing?.exists && listing.data().status === "PAYMENT_PENDING"
+        && listing.data().purchaseId === purchaseId) {
+        transaction.delete(listingRef);
+      }
+    });
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay module order creation failed:", {
+      purchaseId, type, error: errorText(error)
+    });
+    throw new ApiError("unavailable", "Razorpay could not create this payment order. Please try again.");
+  }
+}
+
+export async function verifyModulePayment(request) {
+  const userId = requireUser(request);
+  await requireVerifiedProvider(userId);
+  const purchaseId = requireModuleId(request.body?.purchaseId, "purchase ID", 16);
+  const orderId = request.body?.razorpay_order_id;
+  const paymentId = request.body?.razorpay_payment_id;
+  const signature = request.body?.razorpay_signature;
+  if (typeof orderId !== "string" || typeof paymentId !== "string"
+    || orderId.length > 100 || paymentId.length > 100
+    || !signatureMatches(process.env.RAZORPAY_KEY_SECRET, `${orderId}|${paymentId}`, signature)) {
+    throw new ApiError("permission-denied", "Razorpay payment signature verification failed.");
+  }
+  const orderRef = db.doc(`modulePaymentOrders/${purchaseId}`);
+  const transactionRef = db.doc(`transactions/MOD_${purchaseId}`);
+  const claim = await db.runTransaction(async transaction => {
+    const [orderSnapshot, paymentSnapshot] = await Promise.all([
+      transaction.get(orderRef),
+      transaction.get(transactionRef)
+    ]);
+    if (!orderSnapshot.exists) throw new ApiError("not-found", "This payment order was not found.");
+    const order = orderSnapshot.data();
+    if (order.userId !== userId || order.orderId !== orderId) {
+      throw new ApiError("permission-denied", "This payment order does not belong to your account.");
+    }
+    if (paymentSnapshot.exists && paymentSnapshot.data().status === "PAID"
+      && paymentSnapshot.data().razorpayPaymentId === paymentId) {
+      return { alreadyPaid: true, amountPaise: order.amountPaise };
+    }
+    if (order.status === "VERIFYING") {
+      throw new ApiError("aborted", "Payment verification is already in progress. Please wait.");
+    }
+    if (order.status !== "CREATED") {
+      throw new ApiError("failed-precondition", "This payment order is not awaiting verification.");
+    }
+    transaction.update(orderRef, {
+      status: "VERIFYING",
+      verificationPaymentId: paymentId,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return { alreadyPaid: false, amountPaise: order.amountPaise, order };
+  });
+  if (claim.alreadyPaid) return { status: "PAID", purchaseId };
+
+  const { client } = getRazorpay();
+  let capturedPayment;
+  try {
+    let payment = await client.payments.fetch(paymentId);
+    if (payment.order_id !== orderId || payment.amount !== claim.amountPaise
+      || payment.currency !== "INR") {
+      throw new ApiError("failed-precondition", "The Razorpay payment does not match this order.");
+    }
+    if (payment.status === "authorized") {
+      payment = await client.payments.capture(paymentId, claim.amountPaise, "INR");
+    }
+    if (payment.status !== "captured") {
+      throw new ApiError("failed-precondition", "Razorpay has not captured this payment.");
+    }
+    capturedPayment = payment;
+  } catch (error) {
+    if (error instanceof ApiError || error?.statusCode) {
+      await orderRef.update({
+        status: "CREATED",
+        verificationPaymentId: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay module payment verification failed:", {
+      purchaseId, paymentId, error: errorText(error)
+    });
+    throw new ApiError("unavailable", "Razorpay could not confirm this payment. Retry verification from the provider page.");
+  }
+
+  const order = claim.order;
+  const subscriptionRef = db.doc(`subscriptions/SUB_${purchaseId}`);
+  const featureRequestRef = order.type === "FEATURED"
+    ? db.doc(`featuredRequests/${order.resourceId}`) : null;
+  const listingRef = order.type === "FEATURED"
+    ? db.doc(`featuredListings/${userId}`) : null;
+  const activeSubscriptionsQuery = order.type === "SUBSCRIPTION"
+    ? db.collection("subscriptions").where("userId", "==", userId) : null;
+  await db.runTransaction(async transaction => {
+    const reads = [
+      transaction.get(orderRef),
+      transaction.get(transactionRef),
+      ...(order.type === "SUBSCRIPTION"
+        ? [transaction.get(subscriptionRef), transaction.get(activeSubscriptionsQuery)]
+        : [transaction.get(featureRequestRef), transaction.get(listingRef)])
+    ];
+    const [orderSnapshot, paymentSnapshot, resourceSnapshot, relatedSnapshot] = await Promise.all(reads);
+    if (!orderSnapshot.exists || orderSnapshot.data().status !== "VERIFYING"
+      || orderSnapshot.data().verificationPaymentId !== paymentId) {
+      throw new ApiError("aborted", "The payment order changed before verification completed.");
+    }
+    if (paymentSnapshot.exists && paymentSnapshot.data().status === "PAID") return;
+    const now = Timestamp.now();
+    const expiresAt = Timestamp.fromMillis(now.toMillis() + order.durationDays * 86400000);
+    if (capturedPayment.amount !== order.amountPaise) {
+      throw new ApiError("failed-precondition", "The captured payment amount does not match the order.");
+    }
+    if (order.type === "SUBSCRIPTION") {
+      resourceSnapshot.docs
+        .filter(item => item.data().status === "ACTIVE" && item.id !== subscriptionRef.id)
+        .forEach(item => transaction.update(item.ref, {
+          status: "SUPERSEDED",
+          updatedAt: FieldValue.serverTimestamp()
+        }));
+      transaction.create(subscriptionRef, {
+        userId,
+        planId: order.resourceId,
+        planName: order.label,
+        amount: order.amount,
+        paymentMethod: "Online",
+        paymentId,
+        purchaseId,
+        status: "ACTIVE",
+        startAt: now,
+        expiresAt,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    } else {
+      const featureRequest = resourceSnapshot;
+      const listing = relatedSnapshot;
+      if (!featureRequest.exists || featureRequest.data().providerId !== userId
+        || featureRequest.data().status !== "PAYMENT_PENDING"
+        || featureRequest.data().approvalStatus !== "APPROVED"
+        || featureRequest.data().paymentStatus !== "PENDING"
+        || featureRequest.data().purchaseId !== purchaseId
+        || !listing.exists
+        || listing.data().status !== "PAYMENT_PENDING"
+        || listing.data().purchaseId !== purchaseId) {
+        throw new ApiError("failed-precondition", "The featured request is no longer available for activation.");
+      }
+      transaction.set(listingRef, {
+        providerId: userId,
+        providerName: order.providerName,
+        requestId: order.resourceId,
+        packageName: order.label,
+        amount: order.amount,
+        paymentStatus: "PAID",
+        approvalStatus: "APPROVED",
+        status: "ACTIVE",
+        purchaseId,
+        startAt: now,
+        expiresAt,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      transaction.update(featureRequestRef, {
+        status: "ACTIVE",
+        approvalStatus: "APPROVED",
+        paymentStatus: "PAID",
+        purchaseId,
+        activatedAt: FieldValue.serverTimestamp(),
+        expiresAt,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    transaction.create(transactionRef, {
+      type: order.type,
+      resourceId: order.resourceId,
+      userId,
+      providerId: userId,
+      amount: order.amount,
+      currency: "INR",
+      paymentMethod: "Online",
+      gateway: "razorpay",
+      status: "PAID",
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+      history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    transaction.update(orderRef, {
+      status: "VERIFIED",
+      verifiedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { status: "PAID", purchaseId };
+}
+
+export async function requestProviderPayout(request) {
+  const userId = requireUser(request);
+  const provider = await requireVerifiedProvider(userId);
+  const requestId = requireModuleId(request.body?.requestId, "payout request ID", 16);
+  const paymentMethod = String(request.body?.paymentMethod || "");
+  const details = request.body?.paymentDetails || {};
+  const accountName = String(details.accountName || "").trim();
+  const accountNumber = String(details.accountNumber || "").replace(/\s/g, "");
+  const ifsc = String(details.ifsc || "").trim().toUpperCase();
+  const upiId = String(details.upiId || "").trim();
+  const hasBankDetails = accountName.length >= 2 && accountNumber.length >= 6
+    && accountNumber.length <= 34 && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc);
+  const hasUpiDetails = /^[\w.-]{2,100}@[A-Za-z0-9.-]{2,50}$/.test(upiId);
+  if (!["BANK", "UPI"].includes(paymentMethod)
+    || (paymentMethod === "BANK" && !hasBankDetails)
+    || (paymentMethod === "UPI" && !hasUpiDetails)) {
+    throw new ApiError("invalid-argument", "Enter valid bank transfer or UPI payout details.");
+  }
+
+  const payoutRef = db.doc(`payouts/${requestId}`);
+  const lockRef = db.doc(`providerPayoutLocks/${userId}`);
+  const commissionQuery = db.collection("commissions").where("providerId", "==", userId).limit(400);
+  const payoutQuery = db.collection("payouts").where("providerId", "==", userId).limit(400);
+  const result = await db.runTransaction(async transaction => {
+    const [existingSnapshot, lockSnapshot, commissionSnapshot, payoutSnapshot] = await Promise.all([
+      transaction.get(payoutRef),
+      transaction.get(lockRef),
+      transaction.get(commissionQuery),
+      transaction.get(payoutQuery)
+    ]);
+    if (existingSnapshot.exists) {
+      const existing = existingSnapshot.data();
+      if (existing.providerId === userId && existing.status === "REQUESTED") {
+        return { id: requestId, amount: existing.totalAmount, reused: true };
+      }
+      throw new ApiError("already-exists", "This payout request ID has already been used.");
+    }
+    if (commissionSnapshot.size === 400 || payoutSnapshot.size === 400) {
+      throw new ApiError("failed-precondition", "This account has too many payout records for a single request. Contact support.");
+    }
+    const reservedIds = new Set(payoutSnapshot.docs
+      .filter(item => ["REQUESTED", "APPROVED"].includes(item.data().status))
+      .flatMap(item => Array.isArray(item.data().commissionIds) ? item.data().commissionIds : []));
+    const commissions = commissionSnapshot.docs
+      .filter(item => item.data().status === "PENDING" && !reservedIds.has(item.id));
+    const commissionIds = commissions.map(item => item.id);
+    const totalAmount = commissions.reduce((total, item) => total + Number(item.data().providerAmount || 0), 0);
+    if (!commissionIds.length || !Number.isFinite(totalAmount) || totalAmount <= 0) {
+      throw new ApiError("failed-precondition", "There is no available completed-booking balance to request.");
+    }
+    const payoutDetails = paymentMethod === "UPI"
+      ? { upiId }
+      : { accountName, accountNumber, ifsc };
+    transaction.set(lockRef, {
+      version: Number(lockSnapshot.data()?.version || 0) + 1,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    transaction.create(payoutRef, {
+      providerId: userId,
+      providerName: String(provider.business || provider.name || ""),
+      totalAmount,
+      commissionIds,
+      paymentMethod,
+      paymentDetails: payoutDetails,
+      status: "REQUESTED",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return { id: requestId, amount: totalAmount, reused: false };
+  });
+  return { ...result, status: "REQUESTED" };
+}
+
+function getRazorpay() {
+  const keyId = String(process.env.RAZORPAY_KEY_ID || "").trim();
+  const keySecret = String(process.env.RAZORPAY_KEY_SECRET || "").trim();
+  const mode = String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase();
+  const expectedPrefix = mode === "test" ? "rzp_test_" : mode === "live" ? "rzp_live_" : "";
+  if (!keyId || !keySecret || !expectedPrefix || !keyId.startsWith(expectedPrefix)) {
+    throw new ApiError(
+      "failed-precondition",
+      "Online payments are not configured correctly. Choose Cash on Delivery or contact support."
+    );
+  }
+
+  return { client: new Razorpay({ key_id: keyId, key_secret: keySecret }), keyId };
+}
+
+async function authenticate(request, _response, next) {
+  const authorization = request.get("authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) {
+    next(new ApiError("unauthenticated", "Sign in before starting payment."));
+    return;
+  }
+  try {
+    request.user = await getAuth().verifyIdToken(token);
+    next();
+  } catch (error) {
+    console.warn("Payment API rejected an invalid Firebase ID token:", errorText(error));
+    next(new ApiError("unauthenticated", "Your sign-in could not be verified. Sign in again."));
+  }
+}
+
+function asyncRoute(handler) {
+  return (request, response, next) => {
+    Promise.resolve(handler(request, response)).catch(next);
+  };
+}
+
+function historyEntry(action, userId, reference, reason) {
+  return {
+    action,
+    by: userId,
+    at: new Date().toISOString(),
+    ...(reference ? { reference } : {}),
+    ...(reason ? { reason } : {})
+  };
+}
+
+async function releaseVerification(orderRef, paymentId) {
+  await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(orderRef);
+    if (snapshot.exists
+      && snapshot.data().status === "VERIFYING"
+      && snapshot.data().verificationPaymentId === paymentId) {
+      transaction.update(orderRef, {
+        status: "CREATED",
+        verificationPaymentId: FieldValue.delete(),
+        verificationStartedAt: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+  });
+}
+
+export async function createRazorpayOrder(request) {
+  const userId = requireUser(request);
+  const bookingId = requireBookingId(request.body?.bookingId);
+  const bookingRef = db.doc(`bookings/${bookingId}`);
+  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  const { client, keyId } = getRazorpay();
+  const initialBooking = await bookingRef.get();
+  if (!initialBooking.exists) {
+    throw new ApiError("not-found", "This booking is no longer available.");
+  }
+  const amountPaise = Math.round(Number(initialBooking.data().amount) * 100);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 1000000000) {
+    throw new ApiError("failed-precondition", "This booking has an invalid payment amount.");
+  }
+
+  const requestId = randomUUID();
+  const orderState = await db.runTransaction(async transaction => {
+    const [bookingSnapshot, orderSnapshot] = await Promise.all([
+      transaction.get(bookingRef),
+      transaction.get(orderRef)
+    ]);
+    if (!bookingSnapshot.exists) {
+      throw new ApiError("not-found", "This booking is no longer available.");
+    }
+    const booking = bookingSnapshot.data();
+    if (booking.customerId !== userId) {
+      throw new ApiError("permission-denied", "You can only pay for your own booking.");
+    }
+    if (booking.paymentMethod !== "Online"
+      || booking.status !== "PENDING"
+      || booking.paymentStatus !== "PENDING"
+      || Math.round(Number(booking.amount) * 100) !== amountPaise) {
+      throw new ApiError("failed-precondition", "This booking is not awaiting online payment.");
+    }
+
+    if (orderSnapshot.exists) {
+      const current = orderSnapshot.data();
+      if (current.status === "CREATED" && current.orderId) {
+        if (current.userId !== userId || current.amountPaise !== amountPaise) {
+          throw new ApiError("failed-precondition", "This payment order does not match the booking.");
+        }
+        return { reuse: true, orderId: current.orderId, amountPaise: current.amountPaise };
+      }
+      if (current.status === "CREATING"
+        && Date.now() - current.createdAt.toMillis() < 3 * 60 * 1000) {
+        throw new ApiError("aborted", "A payment order is already being created. Please wait.");
+      }
+      if (current.status !== "CREATING") {
+        throw new ApiError("failed-precondition", "This booking already has a payment in progress.");
+      }
+    }
+
+    transaction.set(orderRef, {
+      bookingId,
+      userId,
+      amount: booking.amount,
+      amountPaise,
+      currency: "INR",
+      status: "CREATING",
+      requestId,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return { reuse: false, amountPaise };
+  });
+
+  if (orderState.reuse) {
+    return {
+      keyId,
+      orderId: orderState.orderId,
+      amount: orderState.amountPaise,
+      currency: "INR",
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  }
+
+  try {
+    const order = await client.orders.create({
+      amount: orderState.amountPaise,
+      currency: "INR",
+      receipt: bookingId,
+      notes: { bookingId, userId }
+    });
+    const bookingSnapshot = await bookingRef.get();
+    if (!bookingSnapshot.exists
+      || bookingSnapshot.data().status !== "PENDING"
+      || bookingSnapshot.data().paymentStatus !== "PENDING") {
+      await orderRef.delete();
+      throw new ApiError("failed-precondition", "This booking was cancelled before payment started.");
+    }
+    await orderRef.update({
+      orderId: order.id,
+      status: "CREATED",
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return {
+      keyId,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  } catch (error) {
+    const current = await orderRef.get();
+    if (current.exists && current.data().requestId === requestId) {
+      await orderRef.delete();
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay order creation failed:", { bookingId, error: errorText(error) });
+    const failure = razorpayOrderFailure(error);
+    throw new ApiError(failure.code, failure.message);
+  }
+}
+
+export async function verifyRazorpayPayment(request) {
+  const userId = requireUser(request);
+  const bookingId = requireBookingId(request.body?.bookingId);
+  const orderId = request.body?.razorpay_order_id;
+  const paymentId = request.body?.razorpay_payment_id;
+  const signature = request.body?.razorpay_signature;
+  if (typeof orderId !== "string" || typeof paymentId !== "string"
+    || orderId.length > 100 || paymentId.length > 100) {
+    throw new ApiError("invalid-argument", "Razorpay returned an invalid payment confirmation.");
+  }
+
+  const { client } = getRazorpay();
+  if (!signatureMatches(
+    process.env.RAZORPAY_KEY_SECRET,
+    `${orderId}|${paymentId}`,
+    signature
+  )) {
+    throw new ApiError("permission-denied", "Razorpay payment signature verification failed.");
+  }
+
+  const bookingRef = db.doc(`bookings/${bookingId}`);
+  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  const transactionRef = db.doc(`transactions/${bookingId}`);
+  const claim = await db.runTransaction(async transaction => {
+    const [bookingSnapshot, orderSnapshot, paymentSnapshot] = await Promise.all([
+      transaction.get(bookingRef),
+      transaction.get(orderRef),
+      transaction.get(transactionRef)
+    ]);
+    if (!bookingSnapshot.exists || !orderSnapshot.exists) {
+      throw new ApiError("not-found", "The payment order for this booking was not found.");
+    }
+    const booking = bookingSnapshot.data();
+    const order = orderSnapshot.data();
+    if (booking.customerId !== userId || order.userId !== userId) {
+      throw new ApiError("permission-denied", "You can only verify your own payment.");
+    }
+    if (order.orderId !== orderId || order.amountPaise !== Math.round(Number(booking.amount) * 100)) {
+      throw new ApiError("failed-precondition", "The Razorpay order does not match this booking.");
+    }
+    if (paymentSnapshot.exists
+      && paymentSnapshot.data().status === "PAID"
+      && paymentSnapshot.data().razorpayPaymentId === paymentId) {
+      return { alreadyPaid: true, bookingCancelled: booking.status === "CANCELLED" };
+    }
+    if (order.status === "VERIFIED") {
+      throw new ApiError("already-exists", "This booking already has a verified payment.");
+    }
+    if (booking.paymentMethod !== "Online" || booking.paymentStatus !== "PENDING"
+      || !["PENDING", "CANCELLED"].includes(booking.status)) {
+      throw new ApiError("failed-precondition", "This booking is no longer awaiting payment.");
+    }
+    if (order.status === "VERIFYING") {
+      const started = order.verificationStartedAt?.toMillis?.() || Date.now();
+      if (order.verificationPaymentId !== paymentId || Date.now() - started < 2 * 60 * 1000) {
+        throw new ApiError("aborted", "Payment verification is already in progress. Please wait.");
+      }
+    } else if (order.status !== "CREATED") {
+      throw new ApiError("failed-precondition", "This Razorpay order is not ready for verification.");
+    }
+    transaction.update(orderRef, {
+      status: "VERIFYING",
+      verificationPaymentId: paymentId,
+      verificationStartedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return {
+      alreadyPaid: false,
+      amountPaise: order.amountPaise,
+      bookingCancelled: booking.status === "CANCELLED"
+    };
+  });
+
+  if (claim.alreadyPaid) {
+    return {
+      status: claim.bookingCancelled ? "PAID_CANCELLED" : "PAID",
+      bookingId
+    };
+  }
+
+  let capturedPayment;
+  try {
+    let payment = await client.payments.fetch(paymentId);
+    if (payment.order_id !== orderId || payment.amount !== claim.amountPaise
+      || payment.currency !== "INR") {
+      throw new ApiError("failed-precondition", "The Razorpay payment amount does not match this booking.");
+    }
+    if (payment.status === "authorized") {
+      if (claim.bookingCancelled) {
+        await releaseVerification(orderRef, paymentId);
+        throw new ApiError(
+          "failed-precondition",
+          "This booking was cancelled before payment capture. The authorization was not captured."
+        );
+      }
+      payment = await client.payments.capture(paymentId, claim.amountPaise, "INR");
+    }
+    if (payment.status !== "captured") {
+      throw new ApiError("failed-precondition", "Razorpay has not captured this payment.");
+    }
+    capturedPayment = payment;
+  } catch (error) {
+    if (error instanceof ApiError || error?.statusCode) {
+      await releaseVerification(orderRef, paymentId);
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay payment verification failed:", { bookingId, paymentId, error: errorText(error) });
+    throw new ApiError(
+      "unavailable",
+      "Razorpay could not confirm the payment. Do not retry a new payment; please try verification again."
+    );
+  }
+
+  try {
+    await db.runTransaction(async transaction => {
+      const [bookingSnapshot, orderSnapshot, paymentSnapshot] = await Promise.all([
+        transaction.get(bookingRef),
+        transaction.get(orderRef),
+        transaction.get(transactionRef)
+      ]);
+      if (!bookingSnapshot.exists || !orderSnapshot.exists) {
+        throw new ApiError("not-found", "The booking changed during payment verification.");
+      }
+      const booking = bookingSnapshot.data();
+      const order = orderSnapshot.data();
+      if (paymentSnapshot.exists
+        && paymentSnapshot.data().status === "PAID"
+        && paymentSnapshot.data().razorpayPaymentId === paymentId) return;
+      if (booking.customerId !== userId || booking.paymentStatus !== "PENDING"
+        || !["PENDING", "CANCELLED"].includes(booking.status) || order.status !== "VERIFYING"
+        || order.verificationPaymentId !== paymentId
+        || capturedPayment.amount !== order.amountPaise) {
+        throw new ApiError("failed-precondition", "The booking changed before payment could be recorded.");
+      }
+
+      const now = FieldValue.serverTimestamp();
+      transaction.update(bookingRef, { paymentStatus: "PAID", updatedAt: now });
+      transaction.create(transactionRef, {
+        bookingId,
+        userId,
+        customerName: booking.customerName,
+        providerId: booking.providerId,
+        providerName: booking.providerName,
+        amount: booking.amount,
+        currency: "INR",
+        paymentMethod: "Online",
+        gateway: "razorpay",
+        status: "PAID",
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
+        createdAt: now,
+        updatedAt: now
+      });
+      transaction.update(orderRef, {
+        status: "VERIFIED",
+        verificationPaymentId: paymentId,
+        verifiedAt: now,
+        updatedAt: now
+      });
+    });
+    const finalBooking = await bookingRef.get();
+    return {
+      status: finalBooking.data()?.status === "CANCELLED" ? "PAID_CANCELLED" : "PAID",
+      bookingId
+    };
+  } catch (error) {
+    console.error("Verified payment could not be written to Firestore:", {
+      bookingId,
+      paymentId,
+      error: errorText(error)
+    });
+    throw error instanceof ApiError
+      ? error
+      : new ApiError("unavailable", "Payment was captured, but its booking record is still being finalized. Retry verification.");
+  }
+}
+
+export async function createQuotationPaymentOrder(request) {
+  const userId = requireUser(request);
+  const quotationId = requireQuotationId(request.body?.quotationId);
+  const quotationRef = db.doc(`quotations/${quotationId}`);
+  const orderRef = db.doc(`quotationPaymentOrders/${quotationId}`);
+  const { client, keyId } = getRazorpay();
+  const initialQuotation = await quotationRef.get();
+  if (!initialQuotation.exists) {
+    throw new ApiError("not-found", "This quotation is no longer available.");
+  }
+  const amountPaise = validPrice(initialQuotation.data().grandTotal);
+  const requestId = randomUUID();
+  const orderState = await db.runTransaction(async transaction => {
+    const [quotationSnapshot, orderSnapshot] = await Promise.all([
+      transaction.get(quotationRef),
+      transaction.get(orderRef)
+    ]);
+    if (!quotationSnapshot.exists) {
+      throw new ApiError("not-found", "This quotation is no longer available.");
+    }
+    const quotation = quotationSnapshot.data();
+    const bookingRef = db.doc(`bookings/${quotation.bookingId}`);
+    const bookingSnapshot = await transaction.get(bookingRef);
+    if (quotation.customerId !== userId) {
+      throw new ApiError("permission-denied", "You can only pay for your own quotation.");
+    }
+    if (quotation.status !== "ACCEPTED" || quotation.paymentMethod !== "Online"
+      || quotation.paymentStatus !== "UNPAID"
+      || Math.round(Number(quotation.grandTotal) * 100) !== amountPaise) {
+      throw new ApiError("failed-precondition", "Only an accepted, unpaid online quotation can be paid.");
+    }
+    if (!bookingSnapshot.exists) {
+      throw new ApiError("not-found", "The booking linked to this quotation is unavailable.");
+    }
+    const booking = bookingSnapshot.data();
+    if (booking.bookingType === "DIRECT"
+      && (booking.customerId !== userId || booking.providerId !== quotation.providerId
+        || booking.status !== "ACCEPTED" || booking.acceptedQuotationId !== quotationId
+        || booking.paymentMethod !== "Online" || booking.paymentStatus !== "PENDING"
+        || booking.amount !== quotation.grandTotal)) {
+      throw new ApiError("failed-precondition", "The direct booking is not awaiting payment for this quotation.");
+    }
+
+    if (orderSnapshot.exists) {
+      const current = orderSnapshot.data();
+      if (current.status === "CREATED" && current.orderId) {
+        if (current.userId !== userId || current.amountPaise !== amountPaise) {
+          throw new ApiError("failed-precondition", "This payment order does not match the quotation.");
+        }
+        return { reuse: true, orderId: current.orderId, amountPaise: current.amountPaise };
+      }
+      if (current.status === "CREATING"
+        && Date.now() - current.createdAt.toMillis() < 3 * 60 * 1000) {
+        throw new ApiError("aborted", "A quotation payment order is already being created. Please wait.");
+      }
+      if (current.status !== "CREATING") {
+        throw new ApiError("failed-precondition", "This quotation already has a payment in progress.");
+      }
+    }
+
+    transaction.set(orderRef, {
+      quotationId,
+      bookingId: quotation.bookingId,
+      userId,
+      amount: quotation.grandTotal,
+      amountPaise,
+      currency: "INR",
+      status: "CREATING",
+      requestId,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return { reuse: false, amountPaise };
+  });
+
+  if (orderState.reuse) {
+    return {
+      keyId,
+      orderId: orderState.orderId,
+      amount: orderState.amountPaise,
+      currency: "INR",
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  }
+
+  try {
+    const order = await client.orders.create({
+      amount: orderState.amountPaise,
+      currency: "INR",
+      receipt: `Q${createHash("sha256").update(quotationId).digest("hex").slice(0, 39)}`,
+      notes: { quotationId, bookingId: initialQuotation.data().bookingId, userId }
+    });
+    await db.runTransaction(async transaction => {
+      const [currentOrder, currentQuotation] = await Promise.all([
+        transaction.get(orderRef),
+        transaction.get(quotationRef)
+      ]);
+      if (!currentQuotation.exists) {
+        throw new ApiError("not-found", "This quotation is no longer available.");
+      }
+      const currentBookingRef = db.doc(`bookings/${currentQuotation.data().bookingId}`);
+      const currentBookingSnapshot = await transaction.get(currentBookingRef);
+      if (!currentBookingSnapshot.exists) {
+        throw new ApiError("not-found", "The booking linked to this quotation is unavailable.");
+      }
+      if (!currentOrder.exists || currentOrder.data().requestId !== requestId
+        || currentOrder.data().status !== "CREATING") {
+        throw new ApiError("aborted", "The quotation payment order changed while it was being created.");
+      }
+      if (!currentQuotation.exists || currentQuotation.data().status !== "ACCEPTED"
+        || currentQuotation.data().paymentMethod !== "Online"
+        || currentQuotation.data().paymentStatus !== "UNPAID") {
+        throw new ApiError("failed-precondition", "This quotation changed before payment started.");
+      }
+      const currentBooking = currentBookingSnapshot.data();
+      if (currentBooking?.bookingType === "DIRECT"
+        && (currentBooking.customerId !== userId
+          || currentBooking.providerId !== currentQuotation.data().providerId
+          || currentBooking.status !== "ACCEPTED"
+          || currentBooking.acceptedQuotationId !== quotationId
+          || currentBooking.paymentMethod !== "Online"
+          || currentBooking.paymentStatus !== "PENDING"
+          || currentBooking.amount !== currentQuotation.data().grandTotal)) {
+        throw new ApiError("failed-precondition", "The direct booking changed before payment started.");
+      }
+      transaction.update(orderRef, {
+        orderId: order.id,
+        status: "CREATED",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    });
+    return {
+      keyId,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      mode: String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase()
+    };
+  } catch (error) {
+    const current = await orderRef.get();
+    if (current.exists && current.data().requestId === requestId) {
+      await orderRef.delete();
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay quotation order creation failed:", {
+      quotationId,
+      error: errorText(error)
+    });
+    const failure = razorpayOrderFailure(error);
+    throw new ApiError(failure.code, failure.message);
+  }
+}
+
+export async function verifyQuotationRazorpayPayment(request) {
+  const userId = requireUser(request);
+  const quotationId = requireQuotationId(request.body?.quotationId);
+  const orderId = request.body?.razorpay_order_id;
+  const paymentId = request.body?.razorpay_payment_id;
+  const signature = request.body?.razorpay_signature;
+  if (typeof orderId !== "string" || typeof paymentId !== "string"
+    || orderId.length > 100 || paymentId.length > 100) {
+    throw new ApiError("invalid-argument", "Razorpay returned an invalid quotation payment confirmation.");
+  }
+
+  const { client } = getRazorpay();
+  if (!signatureMatches(
+    process.env.RAZORPAY_KEY_SECRET,
+    `${orderId}|${paymentId}`,
+    signature
+  )) {
+    throw new ApiError("permission-denied", "Razorpay payment signature verification failed.");
+  }
+
+  const quotationRef = db.doc(`quotations/${quotationId}`);
+  const orderRef = db.doc(`quotationPaymentOrders/${quotationId}`);
+  const paymentRef = db.doc(`quotationPayments/${quotationId}`);
+  const claim = await db.runTransaction(async transaction => {
+    const [quotationSnapshot, orderSnapshot, paymentSnapshot] = await Promise.all([
+      transaction.get(quotationRef),
+      transaction.get(orderRef),
+      transaction.get(paymentRef)
+    ]);
+    if (!quotationSnapshot.exists || !orderSnapshot.exists) {
+      throw new ApiError("not-found", "The payment order for this quotation was not found.");
+    }
+    const quotation = quotationSnapshot.data();
+    const order = orderSnapshot.data();
+    if (quotation.customerId !== userId || order.userId !== userId) {
+      throw new ApiError("permission-denied", "You can only verify your own quotation payment.");
+    }
+    if (order.orderId !== orderId
+      || order.amountPaise !== Math.round(Number(quotation.grandTotal) * 100)) {
+      throw new ApiError("failed-precondition", "The Razorpay order does not match this quotation.");
+    }
+    if (paymentSnapshot.exists && paymentSnapshot.data().status === "PAID"
+      && paymentSnapshot.data().razorpayPaymentId === paymentId) {
+      return { alreadyPaid: true, amountPaise: order.amountPaise };
+    }
+    const bookingRef = db.doc(`bookings/${quotation.bookingId}`);
+    const bookingSnapshot = await transaction.get(bookingRef);
+    if (!bookingSnapshot.exists) {
+      throw new ApiError("not-found", "The booking linked to this quotation is unavailable.");
+    }
+    const booking = bookingSnapshot.data();
+    const directBooking = booking.bookingType === "DIRECT";
+    if (directBooking
+      && (booking.customerId !== userId || booking.providerId !== quotation.providerId
+        || booking.status !== "ACCEPTED" || booking.acceptedQuotationId !== quotationId
+        || booking.paymentMethod !== "Online" || booking.paymentStatus !== "PENDING"
+        || booking.amount !== quotation.grandTotal)) {
+      throw new ApiError("failed-precondition", "The direct booking is no longer awaiting this payment.");
+    }
+    if (order.status === "VERIFIED") {
+      throw new ApiError("already-exists", "This quotation already has a verified payment.");
+    }
+    if (quotation.status !== "ACCEPTED" || quotation.paymentMethod !== "Online"
+      || quotation.paymentStatus !== "UNPAID") {
+      throw new ApiError("failed-precondition", "This quotation is not awaiting online payment.");
+    }
+    if (order.status === "VERIFYING") {
+      const started = order.verificationStartedAt?.toMillis?.() || Date.now();
+      if (order.verificationPaymentId !== paymentId || Date.now() - started < 2 * 60 * 1000) {
+        throw new ApiError("aborted", "Quotation payment verification is already in progress. Please wait.");
+      }
+    } else if (order.status !== "CREATED") {
+      throw new ApiError("failed-precondition", "This Razorpay quotation order is not ready for verification.");
+    }
+    transaction.update(orderRef, {
+      status: "VERIFYING",
+      verificationPaymentId: paymentId,
+      verificationStartedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return {
+      alreadyPaid: false,
+      amountPaise: order.amountPaise,
+      directBookingId: directBooking ? quotation.bookingId : null
+    };
+  });
+
+  if (claim.alreadyPaid) return { status: "PAID", quotationId };
+
+  let capturedPayment;
+  try {
+    let payment = await client.payments.fetch(paymentId);
+    if (payment.order_id !== orderId || payment.amount !== claim.amountPaise
+      || payment.currency !== "INR") {
+      throw new ApiError("failed-precondition", "The Razorpay payment amount does not match this quotation.");
+    }
+    if (payment.status === "authorized") {
+      payment = await client.payments.capture(paymentId, claim.amountPaise, "INR");
+    }
+    if (payment.status !== "captured") {
+      throw new ApiError("failed-precondition", "Razorpay has not captured this quotation payment.");
+    }
+    capturedPayment = payment;
+  } catch (error) {
+    if (error instanceof ApiError || error?.statusCode) {
+      await releaseVerification(orderRef, paymentId);
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay quotation payment verification failed:", {
+      quotationId,
+      paymentId,
+      error: errorText(error)
+    });
+    throw new ApiError(
+      "unavailable",
+      "Razorpay could not confirm the quotation payment. Please retry verification."
+    );
+  }
+
+  try {
+    await db.runTransaction(async transaction => {
+      const bookingRef = claim.directBookingId
+        ? db.doc(`bookings/${claim.directBookingId}`) : null;
+      const [quotationSnapshot, orderSnapshot, paymentSnapshot, bookingSnapshot] = await Promise.all([
+        transaction.get(quotationRef),
+        transaction.get(orderRef),
+        transaction.get(paymentRef),
+        bookingRef ? transaction.get(bookingRef) : Promise.resolve(null)
+      ]);
+      if (!quotationSnapshot.exists || !orderSnapshot.exists) {
+        throw new ApiError("not-found", "The quotation changed during payment verification.");
+      }
+      const quotation = quotationSnapshot.data();
+      const order = orderSnapshot.data();
+      if (paymentSnapshot.exists && paymentSnapshot.data().status === "PAID"
+        && paymentSnapshot.data().razorpayPaymentId === paymentId) return;
+      if (quotation.customerId !== userId || quotation.status !== "ACCEPTED"
+        || quotation.paymentMethod !== "Online" || quotation.paymentStatus !== "UNPAID"
+        || order.status !== "VERIFYING" || order.verificationPaymentId !== paymentId
+        || capturedPayment.amount !== order.amountPaise) {
+        throw new ApiError("failed-precondition", "The quotation changed before payment could be recorded.");
+      }
+      if (bookingRef) {
+        const booking = bookingSnapshot?.data();
+        if (!bookingSnapshot?.exists || booking.bookingType !== "DIRECT"
+          || booking.customerId !== userId || booking.providerId !== quotation.providerId
+          || booking.status !== "ACCEPTED" || booking.acceptedQuotationId !== quotationId
+          || booking.paymentMethod !== "Online" || booking.paymentStatus !== "PENDING"
+          || booking.amount !== quotation.grandTotal) {
+          throw new ApiError("failed-precondition", "The direct booking changed before payment could be recorded.");
+        }
+        transaction.update(bookingRef, {
+          status: "CONFIRMED",
+          paymentStatus: "PAID",
+          updatedAt: FieldValue.serverTimestamp()
+        });
+      }
+
+      const now = FieldValue.serverTimestamp();
+      transaction.update(quotationRef, {
+        paymentStatus: "PAID",
+        paidAt: now,
+        updatedAt: now
+      });
+      transaction.create(paymentRef, {
+        quotationId,
+        bookingId: quotation.bookingId,
+        userId,
+        providerId: quotation.providerId,
+        amount: quotation.grandTotal,
+        currency: "INR",
+        paymentMethod: "Online",
+        gateway: "razorpay",
+        status: "PAID",
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
+        createdAt: now,
+        updatedAt: now
+      });
+      transaction.update(orderRef, {
+        status: "VERIFIED",
+        verificationPaymentId: paymentId,
+        verifiedAt: now,
+        updatedAt: now
+      });
+    });
+    return { status: "PAID", quotationId };
+  } catch (error) {
+    console.error("Verified quotation payment could not be written to Firestore:", {
+      quotationId,
+      paymentId,
+      error: errorText(error)
+    });
+    throw error instanceof ApiError
+      ? error
+      : new ApiError("unavailable", "Payment was captured, but its quotation record is still being finalized. Retry verification.");
+  }
+}
+
+export async function refundRazorpayPayment(request) {
+  const adminUid = requireUser(request);
+  const profile = await db.doc(`users/${adminUid}`).get();
+  const role = String(profile.data()?.role || "").trim().toLowerCase();
+  if (!profile.exists || !["admin", "administrator"].includes(role)) {
+    throw new ApiError("permission-denied", "Only an administrator can issue a refund.");
+  }
+
+  const bookingId = requireBookingId(request.body?.bookingId);
+  const reason = typeof request.body?.reason === "string" ? request.body.reason.trim() : "";
+  if (reason.length < 5 || reason.length > 600) {
+    throw new ApiError("invalid-argument", "Enter a refund reason between 5 and 600 characters.");
+  }
+  const { client } = getRazorpay();
+  const transactionRef = db.doc(`transactions/${bookingId}`);
+  const bookingRef = db.doc(`bookings/${bookingId}`);
+  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  const claim = await db.runTransaction(async transaction => {
+    const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+      transaction.get(transactionRef),
+      transaction.get(bookingRef),
+      transaction.get(orderRef)
+    ]);
+    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) {
+      throw new ApiError("not-found", "A refundable Razorpay payment was not found.");
+    }
+    const payment = paymentSnapshot.data();
+    const booking = bookingSnapshot.data();
+    const order = orderSnapshot.data();
+    if (order.status === "REFUNDING") {
+      throw new ApiError(
+        "aborted",
+        "A refund is already processing or awaiting confirmation. Check Razorpay before retrying."
+      );
+    }
+    if (order.status === "REFUND_PENDING" || payment.status === "REFUND_PENDING") {
+      throw new ApiError("failed-precondition", "This refund is still pending with Razorpay.");
+    }
+    if (payment.paymentMethod !== "Online" || payment.gateway !== "razorpay"
+      || payment.status !== "PAID" || !payment.razorpayPaymentId
+      || booking.paymentStatus !== "PAID" || order.status !== "VERIFIED") {
+      throw new ApiError("failed-precondition", "Only a verified, unreimbursed Razorpay payment can be refunded.");
+    }
+    transaction.update(orderRef, {
+      status: "REFUNDING",
+      refundReason: reason,
+      refundRequestedBy: adminUid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    return {
+      paymentId: payment.razorpayPaymentId,
+      amountPaise: Math.round(Number(payment.amount) * 100),
+      payment
+    };
+  });
+
+  let refund;
+  try {
+    const gatewayPayment = await client.payments.fetch(claim.paymentId);
+    if (gatewayPayment.status !== "captured" || gatewayPayment.amount_refunded > 0) {
+      throw new ApiError("failed-precondition", "Razorpay reports this payment is not fully refundable.");
+    }
+    if (gatewayPayment.amount !== claim.amountPaise || gatewayPayment.currency !== "INR") {
+      throw new ApiError("failed-precondition", "Razorpay payment details do not match this transaction.");
+    }
+    refund = await client.payments.refund(claim.paymentId, {
+      amount: claim.amountPaise,
+      notes: { bookingId, reason: reason.slice(0, 256) }
+    });
+  } catch (error) {
+    if (error instanceof ApiError || error?.statusCode) {
+      await db.runTransaction(async transaction => {
+        const orderSnapshot = await transaction.get(orderRef);
+        if (orderSnapshot.exists && orderSnapshot.data().status === "REFUNDING") {
+          transaction.update(orderRef, {
+            status: "VERIFIED",
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+      });
+    }
+    if (error instanceof ApiError) throw error;
+    console.error("Razorpay refund request failed:", { bookingId, error: errorText(error) });
+    throw new ApiError(
+      "unavailable",
+      error?.statusCode
+        ? "Razorpay did not accept the refund request. No refund was recorded."
+        : "The refund request status could not be confirmed. Check the Razorpay Dashboard before retrying."
+    );
+  }
+
+  const apiStatus = refund.status === "processed" ? "REFUNDED" : "REFUND_PENDING";
+  let resultStatus;
+  try {
+    resultStatus = await db.runTransaction(async transaction => {
+      const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+        transaction.get(transactionRef),
+        transaction.get(bookingRef),
+        transaction.get(orderRef)
+      ]);
+      if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) {
+        throw new ApiError("not-found", "Payment records changed while the refund was processing.");
+      }
+      const currentOrder = orderSnapshot.data();
+      const currentPayment = paymentSnapshot.data();
+      if (currentOrder.status === "REFUNDED"
+        || currentPayment.status === "REFUNDED") return "REFUNDED";
+      if (currentOrder.status === "VERIFIED" && currentPayment.status === "PAID") {
+        return "REFUND_FAILED";
+      }
+      if (currentOrder.status !== "REFUNDING") {
+        throw new ApiError("aborted", "The refund status changed. Refresh the transaction before continuing.");
+      }
+
+      const now = FieldValue.serverTimestamp();
+      transaction.update(transactionRef, {
+        status: apiStatus,
+        refundReference: refund.id,
+        refundReason: reason,
+        refundAmount: claim.payment.amount,
+        refundedAt: now,
+        updatedAt: now,
+        history: [...(Array.isArray(currentPayment.history) ? currentPayment.history : []),
+          historyEntry(apiStatus, adminUid, refund.id, reason)].slice(-25)
+      });
+      transaction.update(bookingRef, { paymentStatus: apiStatus, updatedAt: now });
+      transaction.update(orderRef, {
+        status: apiStatus,
+        refundId: refund.id,
+        refundUpdatedAt: now,
+        updatedAt: now
+      });
+      return apiStatus;
+    });
+  } catch (error) {
+    console.error("Razorpay accepted a refund but Firestore could not finalize its status:", {
+      bookingId,
+      refundId: refund.id,
+      error: errorText(error)
+    });
+    throw new ApiError(
+      "unavailable",
+      "Razorpay accepted the refund, but the ledger is still being updated. Check Razorpay before retrying."
+    );
+  }
+  return { status: resultStatus, refundId: refund.id };
+}
+
+async function razorpayWebhook(request, response) {
+  if (!Buffer.isBuffer(request.rawBody)) {
+    response.status(400).send("Webhook body is missing.");
+    return;
+  }
+  const webhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
+  if (!webhookSecret) {
+    response.status(503).send("Razorpay webhook is not configured.");
+    return;
+  }
+  if (!signatureMatches(
+    webhookSecret,
+    request.rawBody,
+    request.get("x-razorpay-signature")
+  )) {
+    response.status(401).send("Invalid webhook signature.");
+    return;
+  }
+
+  if (["order.paid", "payment.captured", "payment.failed"].includes(request.body?.event)) {
+    const result = await processRazorpayBookingWebhook({
+      db,
+      FieldValue,
+      body: request.body,
+      eventId: request.get("x-razorpay-event-id"),
+      rawBody: request.rawBody
+    });
+    if (result.status === "invalid") {
+      response.status(400).send("Payment event is incomplete or invalid.");
+      return;
+    }
+    if (result.status === "unmatched") {
+      response.status(503).send("Payment order is not available yet.");
+      return;
+    }
+    response.status(200).send(result.status === "failed"
+      ? "Payment failure recorded."
+      : result.status === "processed"
+        ? "Payment recorded."
+        : "Event ignored or already processed.");
+    return;
+  }
+
+  const event = request.body?.event;
+  if (!["refund.processed", "refund.failed"].includes(event)) {
+    response.status(200).send("Event ignored.");
+    return;
+  }
+  const refund = request.body?.payload?.refund?.entity;
+  const paymentId = refund?.payment_id;
+  if (typeof paymentId !== "string" || typeof refund?.id !== "string") {
+    response.status(400).send("Refund event is incomplete.");
+    return;
+  }
+  const paymentQuery = await db.collection("transactions")
+    .where("razorpayPaymentId", "==", paymentId)
+    .limit(1)
+    .get();
+  if (paymentQuery.empty) {
+    response.status(200).send("Payment is not in this ledger.");
+    return;
+  }
+  const transactionDocument = paymentQuery.docs[0];
+  const transactionData = transactionDocument.data();
+  const bookingId = transactionData.bookingId;
+  const bookingRef = db.doc(`bookings/${bookingId}`);
+  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  if (transactionData.gateway !== "razorpay"
+    || transactionData.paymentMethod !== "Online"
+    || !Number.isSafeInteger(Number(refund.amount))) {
+    response.status(400).send("Refund does not match an online Razorpay payment.");
+    return;
+  }
+  const processed = event === "refund.processed";
+  const fullRefund = Number(refund.amount) === Math.round(Number(transactionData.amount) * 100);
+  const status = processed ? fullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED" : "PAID";
+  await db.runTransaction(async transaction => {
+    const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+      transaction.get(transactionDocument.ref),
+      transaction.get(bookingRef),
+      transaction.get(orderRef)
+    ]);
+    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) return;
+    const currentPayment = paymentSnapshot.data();
+    const currentOrder = orderSnapshot.data();
+    if (["REFUNDED", "PARTIALLY_REFUNDED"].includes(currentOrder.status)
+      || ["REFUNDED", "PARTIALLY_REFUNDED"].includes(currentPayment.status)) return;
+    if (!processed && !["REFUNDING", "REFUND_PENDING"].includes(currentOrder.status)) return;
+    const now = FieldValue.serverTimestamp();
+    transaction.update(transactionDocument.ref, {
+      status,
+      updatedAt: now,
+      ...(processed
+        ? {
+            refundReference: refund.id,
+            refundedAt: now,
+            refundAmount: Number(refund.amount) / 100
+          }
+        : {
+            refundReference: FieldValue.delete(),
+            refundAmount: FieldValue.delete()
+          }),
+      history: [...(Array.isArray(currentPayment.history) ? currentPayment.history : []),
+        historyEntry(processed ? "REFUNDED" : "REFUND_FAILED", "razorpay-webhook", refund.id)].slice(-25)
+    });
+    transaction.update(bookingRef, { paymentStatus: status, updatedAt: now });
+    transaction.update(orderRef, {
+      status: processed ? status : "VERIFIED",
+      updatedAt: now,
+      refundId: refund.id
+    });
+  });
+  response.status(200).send("Refund status recorded.");
+}
+
+async function expireActiveRecords(collectionName) {
+  const expired = await db.collection(collectionName)
+    .where("status", "==", "ACTIVE")
+    .where("expiresAt", "<=", Timestamp.now())
+    .limit(400)
+    .get();
+  if (expired.empty) return 0;
+  const batch = db.batch();
+  expired.docs.forEach(item => batch.update(item.ref, {
+    status: "EXPIRED",
+    updatedAt: FieldValue.serverTimestamp()
+  }));
+  await batch.commit();
+  return expired.size;
+}
+
+async function expireTimedRecords() {
+  const [subscriptions, listings, requests] = await Promise.all([
+    expireActiveRecords("subscriptions"),
+    expireActiveRecords("featuredListings"),
+    expireActiveRecords("featuredRequests")
+  ]);
+  if (subscriptions || listings || requests) {
+    console.info("Expired timed SkillConnect records:", { subscriptions, listings, requests });
+  }
+}
+
+api.disable("x-powered-by");
+api.get("/health", (_request, response) => response.json({ status: "ok" }));
+api.post("/api/payments/orders", authenticate, asyncRoute(async (request, response) => {
+  response.json(await createRazorpayOrder(request));
+}));
+api.post("/api/featured-requests", authenticate, asyncRoute(async (request, response) => {
+  response.json(await createFeaturedRequest(request));
+}));
+api.post("/api/payments/verify", authenticate, asyncRoute(async (request, response) => {
+  response.json(await verifyRazorpayPayment(request));
+}));
+api.post("/api/payments/quotation-orders", authenticate, asyncRoute(async (request, response) => {
+  response.json(await createQuotationPaymentOrder(request));
+}));
+api.post("/api/payments/quotation-verify", authenticate, asyncRoute(async (request, response) => {
+  response.json(await verifyQuotationRazorpayPayment(request));
+}));
+api.post("/api/payments/module-orders", authenticate, asyncRoute(async (request, response) => {
+  response.json(await createModulePaymentOrder(request));
+}));
+api.post("/api/payments/module-verify", authenticate, asyncRoute(async (request, response) => {
+  response.json(await verifyModulePayment(request));
+}));
+api.post("/api/subscriptions/free", authenticate, asyncRoute(async (request, response) => {
+  response.json(await activateFreeSubscription(request));
+}));
+api.post("/api/payouts/request", authenticate, asyncRoute(async (request, response) => {
+  response.json(await requestProviderPayout(request));
+}));
+api.post("/api/payments/refunds", authenticate, asyncRoute(async (request, response) => {
+  response.json(await refundRazorpayPayment(request));
+}));
+api.post("/api/razorpay/webhook", asyncRoute(razorpayWebhook));
+api.use((error, request, response, _next) => {
+  const status = error instanceof ApiError
+    ? error.status
+    : Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : 500;
+  if (error instanceof ApiError) {
+    console.warn("Payment API request rejected:", {
+      method: request.method,
+      path: request.path,
+      code: error.code,
+      message: error.message
+    });
+  } else {
+    console.error("Payment API request failed:", {
+      method: request.method,
+      path: request.path,
+      error: errorText(error)
+    });
+  }
+  const message = error instanceof ApiError
+    ? error.message
+    : status === 413
+      ? "The request is too large."
+      : "The payment service could not process the request.";
+  response.status(status).json({
+    error: {
+      code: error.code || "internal",
+      message
+    }
+  });
+});
+
+if (process.argv[1] && path.resolve(process.argv[1]) === serverFile) {
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error("PORT must be a valid TCP port.");
+  }
+  api.listen(PORT, "0.0.0.0", () => {
+    console.info(`SkillConnect payment API listening on port ${PORT}.`);
+    console.info("Payment API allowed frontend origins:", [...allowedOrigins]);
+    console.info(
+      "Razorpay configuration:",
+      String(process.env.RAZORPAY_MODE || "test").trim().toLowerCase(),
+      process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? "credentials loaded" : "credentials missing"
+    );
+    expireTimedRecords().catch(error => {
+      console.error("Could not run the initial subscription and featured expiry sweep:", errorText(error));
+    });
+    const expiryTimer = setInterval(() => {
+      expireTimedRecords().catch(error => {
+        console.error("Could not expire subscriptions and featured listings:", errorText(error));
+      });
+    }, 60 * 60 * 1000);
+    expiryTimer.unref();
+  });
+}
+
+export { api as serverApp };

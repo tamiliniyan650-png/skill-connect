@@ -1,0 +1,13 @@
+{
+  "name": "skillconnect",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --only firestore --project demo-skillconnect-review \"node --test tests/firestore-verification-rules.test.js tests/firestore-payment-rules.test.js tests/firestore-quotation-rules.test.js tests/firestore-service-rules.test.js tests/firestore-availability-rules.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.38.1"
+  }
+}

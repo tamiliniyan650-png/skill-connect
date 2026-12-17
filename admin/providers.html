@@ -1,0 +1,553 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SkillConnect - Provider Management</title>
+
+<link rel="stylesheet" href="../css/global.css">
+<link rel="stylesheet" href="../css/components.css">
+<link rel="stylesheet" href="../css/responsive.css">
+
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+<style>
+.provider-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.provider-tools input,
+.provider-tools select {
+    max-width: 280px;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+}
+
+th, td {
+    padding: 14px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+th {
+    font-weight: 600;
+}
+
+.status {
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    display: inline-block;
+}
+
+.pending {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.approved {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.rejected {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.status-select {
+    min-width: 125px;
+}
+
+.loading {
+    padding: 25px;
+    text-align: center;
+}
+
+.error {
+    color: #dc2626;
+    padding: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="dashboard-shell">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+        <a class="brand" href="../index.html">
+            <span class="brand-mark">
+                <i data-lucide="shield"></i>
+            </span>
+            <span>SkillConnect</span>
+        </a>
+
+        <nav class="sidebar-nav">
+
+            <a href="dashboard.html">
+                <i data-lucide="layout-dashboard"></i>
+                Overview
+            </a>
+
+            <a href="users.html">
+                <i data-lucide="users"></i>
+                Users
+            </a>
+
+            <a class="active" href="providers.html">
+                <i data-lucide="briefcase"></i>
+                Providers
+            </a>
+
+            <a href="verification.html">
+                <i data-lucide="badge-check"></i>
+                Verification
+            </a>
+
+            <a href="categories.html">
+                <i data-lucide="tags"></i>
+                Categories
+            </a>
+
+            <a href="bookings.html">
+                <i data-lucide="calendar-days"></i>
+                Bookings
+            </a>
+
+        </nav>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+
+    <main class="dashboard-main">
+
+        <header class="topbar">
+
+            <button class="icon-button" data-menu>
+                <i data-lucide="menu"></i>
+            </button>
+
+            <strong>Provider Management</strong>
+
+            <button class="icon-button" data-signout>
+                <i data-lucide="log-out"></i>
+            </button>
+
+        </header>
+
+
+        <section class="dashboard-content">
+
+            <h1>Service Providers</h1>
+
+            <p class="muted">
+                Manage provider accounts and approval status.
+            </p>
+
+
+            <div class="provider-tools">
+
+                <input
+                    class="input"
+                    type="search"
+                    id="searchProvider"
+                    placeholder="Search provider or business..."
+                >
+
+                <select class="input" id="statusFilter">
+
+                    <option value="">All Providers</option>
+
+                    <option value="pending">Pending</option>
+
+                    <option value="approved">Approved</option>
+
+                    <option value="rejected">Rejected</option>
+
+                </select>
+
+                <button class="btn btn-primary" id="refreshProviders">
+                    <i data-lucide="refresh-cw"></i>
+                    Refresh
+                </button>
+
+            </div>
+
+
+            <article class="card table-wrap">
+
+                <div class="card-body" id="providerTable">
+
+                    <div class="loading">
+                        Loading providers...
+                    </div>
+
+                </div>
+
+            </article>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<script type="module">
+
+import {
+    initShell,
+    toast,
+    refreshIcons
+} from "../js/app.js";
+
+import {
+    requireAdmin
+} from "../js/guards.js";
+
+import {
+    listProvidersForAdmin,
+    setProviderApproval
+} from "../js/providers.js";
+
+
+const session = await requireAdmin();
+
+
+if (session) {
+
+    initShell("Administrator");
+
+    const container = document.getElementById("providerTable");
+
+    const search = document.getElementById("searchProvider");
+
+    const filter = document.getElementById("statusFilter");
+
+    let providers = [];
+
+
+    function escapeHTML(value) {
+
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]);
+
+    }
+
+
+    function renderProviders() {
+
+        const keyword = search.value.toLowerCase().trim();
+
+        const selectedStatus = filter.value;
+
+
+        const filtered = providers.filter(provider => {
+
+            const status = String(
+                provider.approvalStatus || "pending"
+            ).toLowerCase();
+
+            const matchesSearch = [
+
+                provider.name,
+                provider.business,
+                provider.category,
+                provider.service,
+                provider.location
+
+            ].some(value =>
+                String(value || "").toLowerCase().includes(keyword)
+            );
+
+
+            const matchesStatus =
+                !selectedStatus || status === selectedStatus;
+
+
+            return matchesSearch && matchesStatus;
+
+        });
+
+
+        if (!filtered.length) {
+
+            container.innerHTML = `
+                <div class="loading">
+                    No provider applications found.
+                </div>
+            `;
+
+            return;
+
+        }
+
+
+        container.innerHTML = `
+
+            <table>
+
+                <thead>
+
+                    <tr>
+                        <th>Provider Name</th>
+                        <th>Business Name</th>
+                        <th>Professional Category</th>
+                        <th>Skills</th>
+                        <th>Experience</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Update Status</th>
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+                    ${filtered.map(provider => {
+
+                        const status = String(
+                            provider.approvalStatus || "pending"
+                        ).toLowerCase();
+
+                        const validStatus = [
+                            "pending",
+                            "approved",
+                            "rejected"
+                        ].includes(status) ? status : "pending";
+
+
+                        return `
+
+                            <tr>
+
+                                <td>
+                                    ${escapeHTML(provider.name || "-")}
+                                </td>
+
+                                <td>
+                                    ${escapeHTML(provider.business || "-")}
+                                </td>
+
+                                <td>
+                                    ${escapeHTML(
+                                        provider.category ||
+                                        provider.service ||
+                                        "-"
+                                    )}
+                                </td>
+
+                                <td>
+                                    ${escapeHTML(provider.skills || "-")}
+                                </td>
+
+                                <td>
+                                    ${escapeHTML(provider.experience || 0)} years
+                                </td>
+
+                                <td>
+                                    ${escapeHTML(provider.location || "-")}
+                                </td>
+
+                                <td>
+                                    <span class="status ${validStatus}">
+                                        ${validStatus.toUpperCase()}
+                                    </span>
+                                </td>
+
+                                <td>
+
+                                    <select
+                                        class="input status-select"
+                                        data-provider-id="${escapeHTML(provider.uid)}"
+                                        data-current-status="${validStatus}"
+                                        value="${validStatus}"
+                                    >
+
+                                        <option value="pending"
+                                            ${validStatus === "pending" ? "selected" : ""}>
+                                            Pending
+                                        </option>
+
+                                        <option value="approved"
+                                            ${validStatus === "approved" ? "selected" : ""}>
+                                            Approved
+                                        </option>
+
+                                        <option value="rejected"
+                                            ${validStatus === "rejected" ? "selected" : ""}>
+                                            Rejected
+                                        </option>
+
+                                    </select>
+
+                                </td>
+
+                            </tr>
+
+                        `;
+
+                    }).join("")}
+
+                </tbody>
+
+            </table>
+
+        `;
+
+    }
+
+
+    // LOAD PROVIDERS FROM FIRESTORE
+
+    async function loadProviders() {
+
+        container.innerHTML = `
+            <div class="loading">
+                Loading provider applications...
+            </div>
+        `;
+
+        try {
+
+            providers = await listProvidersForAdmin();
+
+            renderProviders();
+
+            refreshIcons();
+
+        } catch (error) {
+
+            console.error("Provider loading error:", error);
+
+            container.innerHTML = `
+                <div class="error">
+                    Unable to load providers.
+                    ${escapeHTML(error.message)}
+                </div>
+            `;
+
+        }
+
+    }
+
+
+    // SEARCH
+
+    search.addEventListener("input", renderProviders);
+
+
+    // FILTER
+
+    filter.addEventListener("change", renderProviders);
+
+
+    // REFRESH
+
+    document.getElementById("refreshProviders")
+        .addEventListener("click", loadProviders);
+
+
+    // UPDATE PROVIDER APPROVAL STATUS
+
+    container.addEventListener("change", async event => {
+
+        const select = event.target.closest("[data-provider-id]");
+
+        if (!select) return;
+
+        const uid = select.dataset.providerId;
+
+        const newStatus = select.value;
+
+        const previousStatus = select.dataset.currentStatus;
+
+        if (!uid) return;
+
+        if (!["pending", "approved", "rejected"].includes(newStatus)) {
+            toast("Invalid provider status.", "error");
+            return;
+        }
+
+        if (newStatus === previousStatus) return;
+
+        select.disabled = true;
+
+        try {
+
+            await setProviderApproval(uid, newStatus);
+
+            providers = providers.map(provider => {
+
+                if (provider.uid === uid) {
+
+                    return {
+                        ...provider,
+                        approvalStatus: newStatus
+                    };
+
+                }
+
+                return provider;
+
+            });
+
+            toast(
+                "Provider status updated successfully.",
+                "success"
+            );
+
+            renderProviders();
+
+        } catch (error) {
+
+            console.error("Provider update error:", error);
+
+            toast(
+                error.message || "Unable to update provider status.",
+                "error"
+            );
+
+            select.value = previousStatus;
+
+            select.disabled = false;
+
+        }
+
+    });
+
+
+    // INITIAL LOAD
+
+    loadProviders();
+
+}
+
+</script>
+
+</body>
+</html>

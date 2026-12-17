@@ -1,0 +1,396 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkillConnect - Admin Dashboard</title>
+
+    <link rel="stylesheet" href="../css/global.css">
+    <link rel="stylesheet" href="../css/components.css">
+    <link rel="stylesheet" href="../css/responsive.css">
+
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        html {
+            visibility: visible;
+        }
+
+        .dashboard-content {
+            padding: 24px;
+        }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .stat-card {
+            padding: 20px;
+        }
+
+        .stat-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .stat-value {
+            font-size: 26px;
+            font-weight: 700;
+            margin-top: 15px;
+        }
+
+        .stat-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .chart-card {
+            margin-top: 25px;
+        }
+
+        .error-message {
+            padding: 20px;
+            margin-top: 20px;
+            border-radius: 10px;
+            background: #fff1f1;
+            color: #b42318;
+        }
+
+        .loading {
+            padding: 30px;
+            text-align: center;
+        }
+
+        @media(max-width: 1000px) {
+            .stat-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media(max-width: 550px) {
+            .stat-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .dashboard-content {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="dashboard-shell">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <a class="brand" href="../index.html">
+            <span class="brand-mark">
+                <i data-lucide="shield"></i>
+            </span>
+            <span>SkillConnect</span>
+        </a>
+
+       
+<nav class="sidebar-nav">
+
+    <a class="active" href="dashboard.html">
+        <i data-lucide="layout-dashboard"></i>
+        <span>Overview</span>
+    </a>
+
+    <a href="users.html">
+        <i data-lucide="users"></i>
+        <span>Users</span>
+    </a>
+
+    <a href="providers.html">
+        <i data-lucide="briefcase"></i>
+        <span>Providers</span>
+    </a>
+
+    <a href="verification.html">
+        <i data-lucide="shield-check"></i>
+        <span>Verification</span>
+    </a>
+
+    <a href="bookings.html">
+        <i data-lucide="calendar"></i>
+        <span>Bookings</span>
+    </a>
+
+    <a href="transactions.html">
+        <i data-lucide="receipt"></i>
+        <span>Transactions</span>
+    </a>
+
+    <a href="commissions.html">
+        <i data-lucide="percent"></i>
+        <span>Commissions</span>
+    </a>
+
+    <a href="subscriptions.html">
+        <i data-lucide="crown"></i>
+        <span>Subscriptions</span>
+    </a>
+
+    <a href="featured-listings.html">
+        <i data-lucide="sparkles"></i>
+        <span>Featured Listings</span>
+    </a>
+
+    <a href="payouts.html">
+        <i data-lucide="wallet"></i>
+        <span>Payouts</span>
+    </a>
+
+    <a href="complaints.html">
+        <i data-lucide="message-square-warning"></i>
+        <span>Complaints</span>
+    </a>
+
+    <a href="reports.html">
+        <i data-lucide="chart-no-axes-combined"></i>
+        <span>Reports</span>
+    </a>
+
+</nav>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="dashboard-main">
+
+        <header class="topbar">
+
+            <button class="icon-button" data-menu>
+                <i data-lucide="menu"></i>
+            </button>
+
+            <strong>Administrator</strong>
+
+            <button class="icon-button" data-signout>
+                <i data-lucide="log-out"></i>
+            </button>
+
+        </header>
+
+
+        <section class="dashboard-content">
+
+            <h1>Platform Overview</h1>
+
+            <p class="muted">
+                Welcome to your SkillConnect administration panel.
+            </p>
+
+            <div id="dashboardMessage" class="loading">
+                Checking administrator access...
+            </div>
+
+            <div class="stat-grid" id="stats"></div>
+
+            <article class="card chart-card">
+
+                <div class="card-body">
+
+                    <h3>Monthly Revenue</h3>
+
+                    <div style="height:280px; position:relative;">
+                        <canvas id="adminChart"></canvas>
+                    </div>
+
+                </div>
+
+            </article>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- DASHBOARD JAVASCRIPT -->
+<script type="module">
+
+import {
+    initShell,
+    read,
+    money,
+    refreshIcons
+} from "../js/app.js";
+
+import {
+    requireAdmin
+} from "../js/guards.js";
+
+import {
+    drawChart
+} from "../js/analytics.js";
+
+import {
+    listProvidersForAdmin
+} from "../js/providers.js";
+
+import { db } from "../js/firebase-config.js";
+import {
+    collection,
+    onSnapshot
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+const message = document.getElementById("dashboardMessage");
+const statsContainer = document.getElementById("stats");
+
+
+function safeRead(key) {
+
+    try {
+
+        const data = read(key);
+
+        return Array.isArray(data) ? data : [];
+
+    } catch (error) {
+
+        console.error("Data loading error:", key, error);
+
+        return [];
+
+    }
+
+}
+
+
+function displayError(error) {
+
+    console.error("Admin Dashboard Error:", error);
+
+    document.documentElement.style.visibility = "visible";
+
+    message.className = "error-message";
+
+    message.innerHTML = `
+        <h3>Dashboard loading failed</h3>
+        <p>${String(error.message || error)}</p>
+        <p>Open browser console (F12) for more information.</p>
+    `;
+
+}
+
+
+async function loadDashboard() {
+
+    try {
+
+        // STEP 1: CHECK ADMIN AUTHENTICATION
+
+        const admin = await requireAdmin();
+
+        if (!admin) {
+
+            throw new Error(
+                "Admin access denied. Check your Firestore role and guards.js."
+            );
+
+        }
+
+        // STEP 2: SHOW DASHBOARD
+
+        document.documentElement.style.visibility = "visible";
+
+        initShell("Administrator");
+
+        message.style.display = "none";
+
+
+        const conversations = safeRead(
+            "skillconnect_conversations"
+        );
+
+        // Load provider profiles once; booking and commission totals stay live.
+
+        let providers = [];
+
+        try {
+
+            const result = await listProvidersForAdmin();
+
+            providers = Array.isArray(result) ? result : [];
+
+        } catch (error) {
+
+            console.error("Provider loading failed:", error);
+
+        }
+
+
+        let bookings = [];
+        let commissions = [];
+        const renderDashboard = () => {
+            const commissionRevenue = commissions.reduce((total, item) => total + Number(item.amount || 0), 0);
+            const pendingPayout = commissions
+                .filter(item => item.status === "PENDING")
+                .reduce((total, item) => total + Number(item.providerAmount || 0), 0);
+            const statistics = [
+                ["Customers", conversations.length, "users"],
+                ["Providers", providers.length, "briefcase"],
+                ["Approved Providers", providers.filter(item => item.approvalStatus === "approved").length, "badge-check"],
+                ["Bookings", bookings.length, "calendar-days"],
+                ["Completed", bookings.filter(item => item.status === "COMPLETED").length, "circle-check"],
+                ["Cancelled", bookings.filter(item => item.status === "CANCELLED").length, "circle-x"],
+                ["Commission Revenue", money(commissionRevenue), "percent"],
+                ["Pending Payouts", money(pendingPayout), "wallet"]
+            ];
+            statsContainer.innerHTML = statistics.map(item => `
+                <article class="card stat-card">
+                    <div class="stat-card-head"><span class="muted">${item[0]}</span><span class="stat-icon"><i data-lucide="${item[2]}"></i></span></div>
+                    <div class="stat-value">${item[1]}</div>
+                </article>`).join("");
+            const now = new Date();
+            const periods = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
+            const labels = periods.map(date => date.toLocaleString(undefined, { month: "short" }));
+            const values = periods.map(period => bookings.reduce((total, booking) => {
+                const created = booking.createdAt?.toDate ? booking.createdAt.toDate() : new Date(booking.createdAt || 0);
+                return created.getFullYear() === period.getFullYear() && created.getMonth() === period.getMonth()
+                    ? total + Number(booking.amount || 0) : total;
+            }, 0));
+            drawChart("adminChart", labels, values, "Booking value");
+            refreshIcons();
+        };
+        onSnapshot(collection(db, "bookings"), snapshot => {
+            bookings = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+            renderDashboard();
+        }, displayError);
+        onSnapshot(collection(db, "commissions"), snapshot => {
+            commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+            renderDashboard();
+        }, displayError);
+        console.log("SkillConnect Admin Dashboard connected to Firestore.");
+
+    } catch (error) {
+
+        displayError(error);
+
+    }
+
+}
+
+
+// START DASHBOARD
+
+loadDashboard();
+
+</script>
+
+</body>
+</html>

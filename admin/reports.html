@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Reports | SkillConnect Admin</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+  <script src="../js/admin-page-errors.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">SkillConnect</a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html">Overview</a>
+        <a href="users.html">Users</a>
+        <a href="providers.html">Providers</a>
+        <a href="verification.html">Verification</a>
+        <a href="bookings.html">Bookings</a>
+        <a href="transactions.html">Transactions</a>
+        <a href="commissions.html">Commissions</a>
+        <a href="subscriptions.html">Subscriptions</a>
+        <a href="featured-listings.html">Featured Listings</a>
+        <a href="payouts.html">Payouts</a>
+        <a href="complaints.html">Complaints</a>
+        <a class="active" href="reports.html">Reports</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar">
+        <button class="icon-button" data-menu aria-label="Menu">☰</button>
+        <strong>Reports</strong>
+        <button class="icon-button" data-signout>Sign out</button>
+      </header>
+      <section class="dashboard-content">
+        <h1>Platform reports</h1>
+        <p id="reportMessage" class="module-message" role="status">Connecting to Firestore…</p>
+        <div class="stat-grid" id="reportStats"></div>
+        <article class="card" style="margin-top:24px">
+          <div class="card-body">
+            <h3>Revenue report</h3>
+            <div style="height:300px"><canvas id="reportChart"></canvas></div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, money } from "../js/app.js";
+    import { requireAdmin } from "../js/guards.js";
+    import { drawChart } from "../js/analytics.js";
+    import { listProvidersForAdmin } from "../js/providers.js";
+    import { db } from "../js/firebase-config.js";
+    import { collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+    import { errorMessage } from "../js/admin-ui.js";
+
+    const message = document.getElementById("reportMessage");
+    const reportStats = document.getElementById("reportStats");
+    const session = await requireAdmin();
+
+    if (session) {
+      initShell("Administrator");
+
+      let bookings = [];
+      let commissions = [];
+      let providerCount = 0;
+      const render = () => {
+        const stats = [
+          ["Booking value", money(bookings.reduce((sum, item) => sum + Number(item.amount || 0), 0))],
+          ["Commissions", money(commissions.reduce((sum, item) => sum + Number(item.amount || 0), 0))],
+          ["Completed bookings", bookings.filter(item => item.status === "COMPLETED").length],
+          ["Registered providers", providerCount]
+        ];
+        reportStats.innerHTML = stats.map(item =>
+          `<article class="card stat-card"><div class="muted">${item[0]}</div><div class="stat-value">${item[1]}</div></article>`
+        ).join("");
+        const now = new Date();
+        const months = Array.from({ length: 6 }, (_, index) =>
+          new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
+        const values = months.map(month => bookings.reduce((sum, booking) => {
+          const created = booking.createdAt?.toDate ? booking.createdAt.toDate() : new Date(booking.createdAt || 0);
+          return created.getFullYear() === month.getFullYear() && created.getMonth() === month.getMonth()
+            ? sum + Number(booking.amount || 0) : sum;
+        }, 0));
+        drawChart("reportChart", months.map(month =>
+          month.toLocaleString(undefined, { month: "short" })), values, "Booking value");
+      };
+
+      try {
+        providerCount = (await listProvidersForAdmin()).length;
+      } catch (error) {
+        console.error("Could not load provider report:", error);
+        message.textContent = errorMessage(error, "load provider report");
+        message.classList.add("is-error");
+      }
+
+      onSnapshot(collection(db, "bookings"), snapshot => {
+        bookings = snapshot.docs.map(item => item.data());
+        message.textContent = "Booking report loaded from Firestore.";
+        message.classList.remove("is-error");
+        render();
+      }, error => {
+        console.error("Could not load bookings for report:", error);
+        message.textContent = errorMessage(error, "load booking report");
+        message.classList.add("is-error");
+      });
+      onSnapshot(collection(db, "commissions"), snapshot => {
+        commissions = snapshot.docs.map(item => item.data());
+        render();
+      }, error => {
+        console.error("Could not load commissions for report:", error);
+        message.textContent = errorMessage(error, "load commission report");
+        message.classList.add("is-error");
+      });
+    }
+  </script>
+</body>
+</html>

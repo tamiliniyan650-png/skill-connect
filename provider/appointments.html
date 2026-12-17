@@ -1,0 +1,48 @@
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Appointments</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><link rel="stylesheet" href="../css/quotation.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a><a class="active" href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a><a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a><a href="availability.html"><i data-lucide="clock"></i><span>Availability</span></a><a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Appointments</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1>Booking requests</h1><article class="card table-wrap"><div class="card-body" id="appointments"></div></article></section></main></div>
+<script type="module">
+import { formatTimeRange, initShell, money, statusBadge, toast, refreshIcons } from "../js/app.js";
+import { requireAuth } from "../js/guards.js";
+import { updateBooking, watchProviderBookings } from "../js/booking.js";
+const session = requireAuth(["Service Provider"]);
+if (session) {
+  initShell("Service Provider");
+  const container = document.getElementById("appointments");
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  function render(bookings) {
+    container.innerHTML = bookings.length ? `<table><thead><tr><th>ID</th><th>Customer</th><th>Visit / work requested</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>${bookings.map(booking => `<tr>
+      <td>${esc(booking.id)}</td><td>${esc(booking.customerName)}</td><td>${esc(booking.date)} ${esc(formatTimeRange(booking.time, booking.endTime))}<small class="table-subtext">${esc(booking.address || "")}</small><small class="table-subtext">${esc(booking.requirements || "")}</small></td>
+      <td>${booking.bookingType === "DIRECT" && !booking.acceptedQuotationId ? "Quotation pending" : money(booking.amount)}</td><td>${statusBadge(booking.status)}</td><td>
+      ${booking.status === "PENDING" ? `<button class="btn btn-sm btn-primary" data-status="ACCEPTED" data-id="${esc(booking.id)}">Accept</button> <button class="btn btn-sm btn-danger" data-status="REJECTED" data-id="${esc(booking.id)}">Reject</button>`
+        : booking.bookingType === "DIRECT" && booking.status === "ACCEPTED" && booking.paymentMethod === "Quotation" && !booking.acceptedQuotationId ? `<a class="btn btn-sm btn-primary" href="quotations.html?bookingId=${encodeURIComponent(booking.id)}">Create quotation</a>`
+          : booking.bookingType === "DIRECT" && booking.status === "ACCEPTED" && booking.acceptedQuotationId ? "Awaiting customer payment choice"
+            : booking.bookingType === "DIRECT" && booking.status === "ACCEPTED" ? "Awaiting customer payment"
+            : booking.status === "ACCEPTED" || booking.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary" data-status="IN_PROGRESS" data-id="${esc(booking.id)}">Start</button>`
+          : booking.status === "IN_PROGRESS" ? `<button class="btn btn-sm btn-primary" data-status="COMPLETED" data-id="${esc(booking.id)}">Complete</button>` : "—"}</td>
+    </tr>`).join("")}</tbody></table>` : '<div class="empty-state">No appointments yet.</div>';
+    refreshIcons();
+  }
+  container.onclick = async event => {
+    const button = event.target.closest("[data-status]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const updated = await updateBooking(button.dataset.id, button.dataset.status);
+      if (button.dataset.status === "COMPLETED" && !updated.commissionRecorded) {
+        toast("Booking completed, but its commission configuration is missing. Contact an administrator.", "error");
+      } else {
+        toast("Booking updated.", "success");
+      }
+    } catch (error) {
+      console.error("Could not update booking:", error);
+      toast(error.message || "Booking could not be updated.", "error");
+      button.disabled = false;
+    }
+  };
+  watchProviderBookings(session.uid, render, error => {
+    console.error("Could not load provider appointments:", error);
+    container.innerHTML = '<div class="empty-state">Appointments could not be loaded. Confirm your sign-in and Firestore rules, then refresh.</div>';
+  });
+}
+</script></body></html>

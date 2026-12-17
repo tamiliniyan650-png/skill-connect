@@ -1,0 +1,475 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SkillConnect - User Management</title>
+
+<link rel="stylesheet" href="../css/global.css">
+<link rel="stylesheet" href="../css/components.css">
+<link rel="stylesheet" href="../css/responsive.css">
+
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+<style>
+.page-tools {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 20px 0;
+}
+
+.page-tools input,
+.page-tools select {
+    max-width: 300px;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 750px;
+}
+
+th, td {
+    padding: 14px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+th {
+    font-weight: 600;
+}
+
+.action-btn {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.block-btn {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.unblock-btn {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+}
+
+.active-status {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.blocked-status {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.loading {
+    padding: 25px;
+    text-align: center;
+}
+
+.error {
+    color: #dc2626;
+    padding: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="dashboard-shell">
+
+    <aside class="sidebar">
+
+        <a class="brand" href="../index.html">
+            <span class="brand-mark">
+                <i data-lucide="shield"></i>
+            </span>
+            <span>SkillConnect</span>
+        </a>
+
+        <nav class="sidebar-nav">
+
+            <a href="dashboard.html">
+                <i data-lucide="layout-dashboard"></i>
+                Overview
+            </a>
+
+            <a class="active" href="users.html">
+                <i data-lucide="users"></i>
+                Users
+            </a>
+
+            <a href="providers.html">
+                <i data-lucide="briefcase"></i>
+                Providers
+            </a>
+
+            <a href="verification.html">
+                <i data-lucide="badge-check"></i>
+                Verification
+            </a>
+
+            <a href="categories.html">
+                <i data-lucide="tags"></i>
+                Categories
+            </a>
+
+            <a href="bookings.html">
+                <i data-lucide="calendar-days"></i>
+                Bookings
+            </a>
+
+        </nav>
+    </aside>
+
+
+    <main class="dashboard-main">
+
+        <header class="topbar">
+
+            <button class="icon-button" data-menu>
+                <i data-lucide="menu"></i>
+            </button>
+
+            <strong>User Management</strong>
+
+            <button class="icon-button" data-signout>
+                <i data-lucide="log-out"></i>
+            </button>
+
+        </header>
+
+
+        <section class="dashboard-content">
+
+            <h1>Customers & Accounts</h1>
+
+            <p class="muted">
+                Manage all registered SkillConnect accounts.
+            </p>
+
+            <div class="page-tools">
+
+                <input
+                    class="input"
+                    id="search"
+                    type="search"
+                    placeholder="Search name or email..."
+                >
+
+                <select class="input" id="roleFilter">
+                    <option value="">All Roles</option>
+                    <option value="Customer">Customers</option>
+                    <option value="Service Provider">Service Providers</option>
+                    <option value="Administrator">Administrators</option>
+                </select>
+
+                <button class="btn btn-primary" id="refreshBtn">
+                    <i data-lucide="refresh-cw"></i>
+                    Refresh
+                </button>
+
+            </div>
+
+            <article class="card table-wrap">
+
+                <div class="card-body" id="usersTable">
+                    <div class="loading">Loading users...</div>
+                </div>
+
+            </article>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<script type="module">
+
+import {
+    initShell,
+    toast,
+    refreshIcons
+} from "../js/app.js";
+
+import {
+    requireAuth
+} from "../js/guards.js";
+
+import {
+    db
+} from "../js/firebase-config.js";
+
+import {
+    collection,
+    getDocs,
+    doc,
+    updateDoc
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+
+const session = requireAuth(["Administrator", "admin", "Admin"]);
+
+if (session) {
+
+    initShell("Administrator");
+
+    const tableContainer = document.getElementById("usersTable");
+    const search = document.getElementById("search");
+    const roleFilter = document.getElementById("roleFilter");
+
+    let users = [];
+
+
+    function escapeHTML(value) {
+
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]);
+
+    }
+
+
+    function renderUsers() {
+
+        const keyword = search.value.toLowerCase().trim();
+        const selectedRole = roleFilter.value;
+
+        const filtered = users.filter(user => {
+
+            const matchesSearch =
+                (user.name || "").toLowerCase().includes(keyword) ||
+                (user.email || "").toLowerCase().includes(keyword);
+
+            const matchesRole =
+                !selectedRole || user.role === selectedRole;
+
+            return matchesSearch && matchesRole;
+
+        });
+
+
+        if (!filtered.length) {
+
+            tableContainer.innerHTML = `
+                <div class="loading">
+                    No users found.
+                </div>
+            `;
+
+            return;
+
+        }
+
+
+        tableContainer.innerHTML = `
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Account Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    ${filtered.map(user => {
+
+                        const blocked =
+                            String(user.accountStatus || "active").toLowerCase() === "blocked";
+
+                        return `
+
+                            <tr>
+
+                                <td>${escapeHTML(user.name || user.fullName || "Unnamed")}</td>
+
+                                <td>${escapeHTML(user.email || "-")}</td>
+
+                                <td>${escapeHTML(user.role || "Customer")}</td>
+
+                                <td>
+                                    <span class="status ${
+                                        blocked ? "blocked-status" : "active-status"
+                                    }">
+                                        ${blocked ? "BLOCKED" : "ACTIVE"}
+                                    </span>
+                                </td>
+
+                                <td>
+
+                                    ${
+                                        user.uid === session.uid ||
+                                        user.id === session.uid ||
+                                        user.role === "Administrator" ||
+                                        user.role === "admin"
+                                        ? `<span class="muted">Protected</span>`
+                                        : `
+                                            <button
+                                                class="action-btn ${
+                                                    blocked ? "unblock-btn" : "block-btn"
+                                                }"
+                                                data-user-id="${escapeHTML(user.id)}"
+                                                data-action="${blocked ? "unblock" : "block"}"
+                                            >
+                                                ${blocked ? "Unblock" : "Block"}
+                                            </button>
+                                        `
+                                    }
+
+                                </td>
+
+                            </tr>
+
+                        `;
+
+                    }).join("")}
+
+                </tbody>
+
+            </table>
+
+        `;
+
+    }
+
+
+    async function loadUsers() {
+
+        tableContainer.innerHTML = `
+            <div class="loading">Loading registered users...</div>
+        `;
+
+        try {
+
+            if (!db) {
+                throw new Error("Firebase database is not initialized.");
+            }
+
+            const snapshot = await getDocs(
+                collection(db, "users")
+            );
+
+            users = snapshot.docs.map(item => ({
+                ...item.data(),
+                id: item.id
+            }));
+
+            renderUsers();
+
+            refreshIcons();
+
+        } catch (error) {
+
+            console.error("Users loading error:", error);
+
+            tableContainer.innerHTML = `
+                <div class="error">
+                    Unable to load users: ${escapeHTML(error.message)}
+                </div>
+            `;
+
+        }
+
+    }
+
+
+    // Search and filter
+
+    search.addEventListener("input", renderUsers);
+
+    roleFilter.addEventListener("change", renderUsers);
+
+
+    // Refresh users
+
+    document.getElementById("refreshBtn").addEventListener(
+        "click",
+        loadUsers
+    );
+
+
+    // Block / Unblock account
+
+    tableContainer.addEventListener("click", async event => {
+
+        const button = event.target.closest("[data-user-id]");
+
+        if (!button) return;
+
+        const uid = button.dataset.userId;
+        const action = button.dataset.action;
+
+        button.disabled = true;
+
+        try {
+
+            await updateDoc(
+                doc(db, "users", uid),
+                {
+                    accountStatus:
+                        action === "block" ? "blocked" : "active"
+                }
+            );
+
+            toast(
+                action === "block"
+                    ? "Account blocked successfully."
+                    : "Account unblocked successfully.",
+                "success"
+            );
+
+            await loadUsers();
+
+        } catch (error) {
+
+            console.error("Account update error:", error);
+
+            toast(
+                "Unable to update account. Check Firestore permissions.",
+                "error"
+            );
+
+            button.disabled = false;
+
+        }
+
+    });
+
+
+    loadUsers();
+
+}
+
+</script>
+
+</body>
+</html>

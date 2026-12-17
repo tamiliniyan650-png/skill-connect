@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Earnings</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a><a href="earnings.html" class="active"><i data-lucide="wallet"></i><span>Earnings</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Earnings</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1>Earnings & payouts</h1><div class="stat-grid" id="earnings"></div><article class="card" style="margin-top:24px"><div class="card-body table-wrap" id="commissionTable"></div></article></section></main></div>
+<script type="module">
+import { initShell, money, statusBadge, refreshIcons } from "../js/app.js";
+import { requireAuth } from "../js/guards.js";
+import { db } from "../js/firebase-config.js";
+import { collection, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+const session = requireAuth(["Service Provider"]);
+if (session) {
+  initShell("Service Provider");
+  const table = document.getElementById("commissionTable");
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  onSnapshot(query(collection(db, "commissions"), where("providerId", "==", session.uid)), snapshot => {
+    const commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+    const gross = commissions.reduce((sum, item) => sum + Number(item.providerAmount || 0) + Number(item.amount || 0), 0);
+    const pending = commissions.filter(item => item.status === "PENDING").reduce((sum, item) => sum + Number(item.providerAmount || 0), 0);
+    const deduction = commissions.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    document.getElementById("earnings").innerHTML = [["Gross booking value", gross], ["Pending payout", pending], ["Commission deducted", deduction]]
+      .map(item => `<article class="card stat-card"><div class="muted">${item[0]}</div><div class="stat-value">${money(item[1])}</div></article>`).join("");
+    table.innerHTML = commissions.length ? `<table><thead><tr><th>Booking</th><th>Gross</th><th>Commission</th><th>Payable</th><th>Status</th></tr></thead><tbody>${commissions.map(item => `<tr><td>${esc(item.bookingId)}</td><td>${money(Number(item.providerAmount || 0) + Number(item.amount || 0))}</td><td>${money(item.amount)}</td><td>${money(item.providerAmount)}</td><td>${statusBadge(item.status)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">No earnings records yet.</div>';
+    refreshIcons();
+  }, error => {
+    console.error("Could not load earnings:", error);
+    table.innerHTML = '<div class="empty-state">Earnings could not be loaded from Firestore. Confirm your sign-in and security rules.</div>';
+  });
+}
+</script></body></html>

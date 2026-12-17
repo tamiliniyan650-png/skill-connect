@@ -1,0 +1,1294 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function own(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function admin() {
+      return signedIn() && hasAdminRole();
+    }
+
+    function hasAdminRole() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      let profile = get(path);
+      return exists(path)
+        && profile.data.role is string
+        && profile.data.role.lower().matches('^\\s*(admin|administrator)\\s*$');
+    }
+
+    function providerApproved(uid) {
+      return exists(/databases/$(database)/documents/providers/$(uid))
+        && get(/databases/$(database)/documents/providers/$(uid)).data.approvalStatus == 'approved'
+        && get(/databases/$(database)/documents/providers/$(uid)).data.verificationStatus == 'verified';
+    }
+
+    function weekdayForDate(dateValue) {
+      let parts = dateValue.split('-');
+      let year = int(parts[0]);
+      let month = int(parts[1]);
+      let day = int(parts[2]);
+      let adjustedYear = month < 3 ? year - 1 : year;
+      let monthOffsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+      let weekday = (adjustedYear + int(adjustedYear / 4) - int(adjustedYear / 100)
+        + int(adjustedYear / 400) + monthOffsets[month - 1] + day) % 7;
+      return weekday == 0 ? 'Sunday'
+        : weekday == 1 ? 'Monday'
+        : weekday == 2 ? 'Tuesday'
+        : weekday == 3 ? 'Wednesday'
+        : weekday == 4 ? 'Thursday'
+        : weekday == 5 ? 'Friday' : 'Saturday';
+    }
+
+    function bookingWeekdayIsNotHoliday(data) {
+      let providerPath = /databases/$(database)/documents/providers/$(data.providerId);
+      let provider = get(providerPath);
+      return !provider.data.keys().hasAny(['availabilityHolidays'])
+        || (provider.data.availabilityHolidays is list
+          && !provider.data.availabilityHolidays.hasAny([weekdayForDate(data.date)]));
+    }
+
+    function bookingCategoryMatches(data) {
+      let categoryPath = /databases/$(database)/documents/categories/$(data.categoryId);
+      let category = get(categoryPath);
+      return exists(categoryPath)
+        && category.data.name == data['service']
+        && category.data.active == true
+        && category.data.commission == data.commissionRate;
+    }
+
+    function bookingMatchesSlot(slot) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(slot.bookingId);
+      let booking = getAfter(bookingPath);
+      return existsAfter(bookingPath)
+        && booking.data.providerId == slot.providerId
+        && booking.data.customerId == request.auth.uid
+        && booking.data.date == slot.date
+        && booking.data.time == slot.time
+        && booking.data.keys().hasAny(['endTime']) == slot.keys().hasAny(['endTime'])
+        && (!booking.data.keys().hasAny(['endTime'])
+          || (slot.keys().hasAny(['endTime'])
+            && booking.data.endTime == slot.endTime));
+    }
+
+    function validCategory(data) {
+      return data.keys().hasAll(['name', 'commission', 'active'])
+        && data.keys().hasOnly([
+          'name', 'commission', 'active', 'description',
+          'verificationSuggestions', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 80
+        && data.commission is number
+        && data.commission >= 0
+        && data.commission <= 100
+        && data.active is bool
+        && (!data.keys().hasAny(['description'])
+          || (data.description is string && data.description.size() <= 500))
+        && (!data.keys().hasAny(['verificationSuggestions'])
+          || (data.verificationSuggestions is string
+            && data.verificationSuggestions.size() <= 600))
+        && (!data.keys().hasAny(['createdAt']) || data.createdAt is timestamp)
+        && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+    }
+
+    function validBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'providerId', 'providerName', 'customerId', 'customerName',
+          'amount', 'date', 'time', 'address', 'requirements',
+          'paymentMethod', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookingType', 'acceptedQuotationId', 'providerId', 'providerName',
+          'customerId', 'customerName', 'service', 'categoryId', 'commissionRate',
+          'amount', 'date', 'time', 'endTime', 'address', 'requirements', 'paymentMethod',
+          'paymentStatus', 'status', 'createdAt', 'updatedAt', 'adminNote', 'adminUpdatedBy'
+        ])
+        && data.id == bookingId
+        && data.providerId is string
+        && data.providerId.size() <= 128
+        && data.providerName is string
+        && data.providerName.size() <= 120
+        && data.customerId is string
+        && data.customerId.size() <= 128
+        && data.customerName is string
+        && data.customerName.size() > 0
+        && data.customerName.size() <= 120
+        && (!data.keys().hasAny(['service'])
+          || (data['service'] is string
+            && data['service'].size() > 0
+            && data['service'].size() <= 120))
+        && (!data.keys().hasAny(['categoryId'])
+          || (data.categoryId is string && data.categoryId.size() > 0))
+        && (!data.keys().hasAny(['commissionRate'])
+          || (data.commissionRate is number && data.commissionRate >= 0
+            && data.commissionRate <= 100))
+        && (!data.keys().hasAny(['acceptedQuotationId'])
+          || (data.acceptedQuotationId is string && data.acceptedQuotationId.size() > 0
+            && data.acceptedQuotationId.size() <= 128))
+        && data.amount is number
+        && data.amount >= 0
+        && data.amount <= 10000000
+        && data.date is string
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.time is string
+        && data.time.matches('^(([01][0-9]|2[0-3]):[0-5][0-9]|(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM))$')
+        && (!data.keys().hasAny(['endTime'])
+          || (data.endTime is string
+            && data.endTime.matches('^(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)$')))
+        && data.address is string
+        && data.address.size() > 0
+        && data.address.size() <= 500
+        && data.requirements is string
+        && data.requirements.size() <= 1200
+        && ((data.keys().hasAny(['bookingType']) && validDirectBooking(data))
+          || (!data.keys().hasAny(['bookingType'])
+            && data.amount > 0
+            && data.paymentMethod in ['Cash', 'Online']
+            && (!data.keys().hasAny(['paymentStatus'])
+              || data.paymentStatus in [
+                'PENDING', 'PAID', 'REFUND_PENDING', 'REFUNDED', 'PARTIALLY_REFUNDED'
+              ])))
+        && data.status in [
+          'PENDING', 'ACCEPTED', 'CONFIRMED', 'IN_PROGRESS',
+          'COMPLETED', 'REJECTED', 'CANCELLED', 'DISPUTED'
+        ]
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!data.keys().hasAny(['adminNote'])
+          || (data.adminNote is string && data.adminNote.size() <= 600))
+        && (!data.keys().hasAny(['adminUpdatedBy'])
+          || data.adminUpdatedBy is string);
+    }
+
+    function validDirectBooking(data) {
+      return data.bookingType == 'DIRECT'
+        && !data.keys().hasAny(['categoryId', 'commissionRate'])
+        && (
+          (data.paymentMethod == 'Quotation'
+            && data.amount == 0
+            && data.paymentStatus == 'AWAITING_QUOTATION')
+          || (data.paymentMethod == 'Cash'
+            && data.amount > 0
+            && data.paymentStatus in ['PENDING_COLLECTION', 'PAID']
+            && data.keys().hasAny(['acceptedQuotationId']))
+          || (data.paymentMethod == 'Online'
+            && data.amount > 0
+            && data.paymentStatus in ['PENDING', 'PAID']
+            && data.keys().hasAny(['acceptedQuotationId']))
+        );
+    }
+
+    function directQuotationMatches(booking, quotationId, quoteStatus) {
+      let quotationPath = /databases/$(database)/documents/quotations/$(quotationId);
+      return existsAfter(quotationPath)
+        && getAfter(quotationPath).data.bookingId == booking.id
+        && getAfter(quotationPath).data.providerId == booking.providerId
+        && getAfter(quotationPath).data.customerId == booking.customerId
+        && getAfter(quotationPath).data.status == quoteStatus;
+    }
+
+    function bookingIsDirect(bookingId) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(bookingId);
+      return exists(bookingPath)
+        && get(bookingPath).data.keys().hasAny(['bookingType'])
+        && get(bookingPath).data.bookingType == 'DIRECT';
+    }
+
+    function directBookingHasQuotation(bookingId, quotationId, bookingStatus) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(bookingId);
+      return existsAfter(bookingPath)
+        && getAfter(bookingPath).data.status == bookingStatus
+        && getAfter(bookingPath).data.acceptedQuotationId == quotationId;
+    }
+
+    function directBookingPaymentMatches(bookingId, quotationId, paymentMethod, amount) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(bookingId);
+      let booking = getAfter(bookingPath).data;
+      return existsAfter(bookingPath)
+        && booking.bookingType == 'DIRECT'
+        && booking.acceptedQuotationId == quotationId
+        && booking.paymentMethod == paymentMethod
+        && booking.paymentStatus == (paymentMethod == 'Cash' ? 'PENDING_COLLECTION' : 'PENDING')
+        && booking.status == (paymentMethod == 'Cash' ? 'CONFIRMED' : 'ACCEPTED')
+        && booking.amount == amount;
+    }
+
+    function validQuotationItem(item) {
+      return item is map
+        && item.keys().hasAll(['description', 'unitPrice', 'amount'])
+        && item.keys().hasOnly(['description', 'unitPrice', 'amount'])
+        && item.description is string
+        && item.description.size() > 0
+        && item.description.size() <= 300
+        && item.unitPrice is number
+        && item.unitPrice >= 0
+        && item.unitPrice <= 10000000
+        && item.amount is number
+        && item.amount == item.unitPrice
+        && item.amount >= 0
+        && item.amount <= 10000000;
+    }
+
+    function validQuotationItems(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 20
+        && validQuotationItem(items[0])
+        && (items.size() < 2 || validQuotationItem(items[1]))
+        && (items.size() < 3 || validQuotationItem(items[2]))
+        && (items.size() < 4 || validQuotationItem(items[3]))
+        && (items.size() < 5 || validQuotationItem(items[4]))
+        && (items.size() < 6 || validQuotationItem(items[5]))
+        && (items.size() < 7 || validQuotationItem(items[6]))
+        && (items.size() < 8 || validQuotationItem(items[7]))
+        && (items.size() < 9 || validQuotationItem(items[8]))
+        && (items.size() < 10 || validQuotationItem(items[9]))
+        && (items.size() < 11 || validQuotationItem(items[10]))
+        && (items.size() < 12 || validQuotationItem(items[11]))
+        && (items.size() < 13 || validQuotationItem(items[12]))
+        && (items.size() < 14 || validQuotationItem(items[13]))
+        && (items.size() < 15 || validQuotationItem(items[14]))
+        && (items.size() < 16 || validQuotationItem(items[15]))
+        && (items.size() < 17 || validQuotationItem(items[16]))
+        && (items.size() < 18 || validQuotationItem(items[17]))
+        && (items.size() < 19 || validQuotationItem(items[18]))
+        && (items.size() < 20 || validQuotationItem(items[19]));
+    }
+
+    function validQuotation(data, quotationId) {
+      return data.keys().hasAll([
+          'id', 'bookingId', 'providerId', 'providerName', 'customerId',
+          'customerName', 'items', 'subtotal', 'labourCharge', 'grandTotal', 'status',
+          'paymentStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookingId', 'providerId', 'providerName', 'customerId',
+          'customerName', 'items', 'subtotal', 'labourCharge', 'grandTotal', 'status',
+          'paymentStatus', 'paymentMethod', 'acceptedAt', 'rejectedAt',
+          'paidAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == quotationId
+        && data.bookingId is string
+        && data.bookingId.size() > 0
+        && data.providerId is string
+        && data.providerId.size() > 0
+        && data.providerName is string
+        && data.providerName.size() <= 120
+        && data.customerId is string
+        && data.customerId.size() > 0
+        && data.customerName is string
+        && data.customerName.size() <= 120
+        && validQuotationItems(data.items)
+        && data.subtotal is number
+        && data.subtotal >= 0
+        && data.subtotal <= 10000000
+        && data.labourCharge is number
+        && data.labourCharge >= 0
+        && data.labourCharge <= 10000000
+        && data.grandTotal is number
+        && data.grandTotal == data.subtotal + data.labourCharge
+        && data.grandTotal >= 1
+        && data.grandTotal <= 10000000
+        && data.status in ['SENT', 'ACCEPTED', 'REJECTED', 'CANCELLED']
+        && data.paymentStatus in ['UNPAID', 'PENDING_COLLECTION', 'PAID']
+        && (!data.keys().hasAny(['paymentMethod'])
+          || data.paymentMethod in ['Cash', 'Online'])
+        && (!data.keys().hasAny(['acceptedAt']) || data.acceptedAt is timestamp)
+        && (!data.keys().hasAny(['rejectedAt']) || data.rejectedAt is timestamp)
+        && (!data.keys().hasAny(['paidAt']) || data.paidAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function quotationBookingMatches(data) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(data.bookingId);
+      return exists(bookingPath)
+        && get(bookingPath).data.providerId == data.providerId
+        && get(bookingPath).data.customerId == data.customerId
+        && get(bookingPath).data.status in [
+          'PENDING', 'ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'
+        ]
+        && (!get(bookingPath).data.keys().hasAny(['bookingType'])
+          || get(bookingPath).data.bookingType != 'DIRECT'
+          || get(bookingPath).data.status == 'ACCEPTED');
+    }
+
+    function validQuotationNotification(data) {
+      let quotationPath = /databases/$(database)/documents/quotations/$(data.quotationId);
+      return data.keys().hasAll([
+          'userId', 'title', 'message', 'type', 'quotationId',
+          'bookingId', 'actorId', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'message', 'type', 'quotationId',
+          'bookingId', 'actorId', 'read', 'createdAt'
+        ])
+        && data.userId is string
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && data.message is string
+        && data.message.size() <= 300
+        && data.type in ['QUOTATION_SENT', 'QUOTATION_ACCEPTED', 'QUOTATION_REJECTED']
+        && data.quotationId is string
+        && data.bookingId is string
+        && data.actorId == request.auth.uid
+        && data.read == false
+        && data.createdAt == request.time
+        && existsAfter(quotationPath)
+        && (
+          (!exists(quotationPath)
+            && data.type == 'QUOTATION_SENT'
+            && getAfter(quotationPath).data.status == 'SENT'
+            && getAfter(quotationPath).data.providerId == request.auth.uid
+            && data.userId == getAfter(quotationPath).data.customerId
+            && data.bookingId == getAfter(quotationPath).data.bookingId)
+          || (exists(quotationPath)
+            && get(quotationPath).data.status == 'SENT'
+            && getAfter(quotationPath).data.status == 'ACCEPTED'
+            && data.type == 'QUOTATION_ACCEPTED'
+            && getAfter(quotationPath).data.customerId == request.auth.uid
+            && data.userId == getAfter(quotationPath).data.providerId
+            && data.bookingId == getAfter(quotationPath).data.bookingId)
+          || (exists(quotationPath)
+            && get(quotationPath).data.status == 'SENT'
+            && getAfter(quotationPath).data.status == 'REJECTED'
+            && data.type == 'QUOTATION_REJECTED'
+            && getAfter(quotationPath).data.customerId == request.auth.uid
+            && data.userId == getAfter(quotationPath).data.providerId
+            && data.bookingId == getAfter(quotationPath).data.bookingId)
+        );
+    }
+
+    function validNewTransaction(data, transactionId) {
+      return data.keys().hasAll([
+          'bookingId', 'userId', 'customerName', 'providerId', 'providerName',
+          'amount', 'currency', 'paymentMethod', 'gateway', 'status', 'history',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'quotationId', 'userId', 'customerName', 'providerId', 'providerName',
+          'amount', 'currency', 'paymentMethod', 'gateway', 'status', 'history',
+          'createdAt', 'updatedAt'
+        ])
+        && data.bookingId == transactionId
+        && (!data.keys().hasAny(['quotationId'])
+          || (data.quotationId is string && data.quotationId.size() > 0))
+        && data.userId is string
+        && data.userId.size() <= 128
+        && data.customerName is string
+        && data.customerName.size() > 0
+        && data.customerName.size() <= 120
+        && data.providerId is string
+        && data.providerId.size() <= 128
+        && data.providerName is string
+        && data.providerName.size() > 0
+        && data.providerName.size() <= 120
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000
+        && data.currency == 'INR'
+        && data.paymentMethod == 'Cash'
+        && data.gateway == 'manual'
+        && data.status == 'PENDING_COLLECTION'
+        && data.history is list
+        && data.history.size() == 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validVerificationUpload(file) {
+      return file is map
+        && file.keys().hasAll(['originalName', 'contentType', 'size', 'dataUrl'])
+        && file.keys().hasOnly(['originalName', 'contentType', 'size', 'dataUrl'])
+        && file.originalName is string
+        && file.originalName.size() > 0
+        && file.originalName.size() <= 255
+        && file.contentType in ['image/jpeg', 'image/png', 'application/pdf']
+        && file.size is number
+        && file.size > 0
+        && file.size <= 460800
+        && file.dataUrl is string
+        && file.dataUrl.size() <= 615000
+        && ((file.contentType == 'image/jpeg'
+            && file.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$'))
+          || (file.contentType == 'image/png'
+            && file.dataUrl.matches('^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$'))
+          || (file.contentType == 'application/pdf'
+            && file.dataUrl.matches('^data:application/pdf;base64,[A-Za-z0-9+/]+={0,2}$')));
+    }
+
+    function validProfilePicture(file) {
+      return file is map
+        && file.keys().hasAll(['originalName', 'contentType', 'size', 'dataUrl'])
+        && file.keys().hasOnly(['originalName', 'contentType', 'size', 'dataUrl'])
+        && file.originalName is string
+        && file.originalName.size() > 0
+        && file.originalName.size() <= 255
+        && file.contentType in ['image/jpeg', 'image/png']
+        && file.size is number
+        && file.size > 0
+        && file.size <= 460800
+        && file.dataUrl is string
+        && file.dataUrl.size() <= 615000
+        && ((file.contentType == 'image/jpeg'
+            && file.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$'))
+          || (file.contentType == 'image/png'
+            && file.dataUrl.matches('^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$')));
+    }
+
+    function validVerificationForm(data, uid, checkProfilePicture) {
+      let personal = data.personalDetails;
+      let business = data.businessDetails;
+      let identity = data.identityVerification;
+      let skill = data.skillVerification;
+      let experience = skill.experience;
+      let attachments = data.attachments;
+      return data.keys().hasAll([
+          'userId', 'verificationType', 'personalDetails', 'businessDetails',
+          'identityVerification', 'skillVerification', 'verificationStatus',
+          'attachments', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'verificationType', 'personalDetails', 'businessDetails',
+          'identityVerification', 'skillVerification', 'verificationStatus',
+          'attachments', 'submittedAt', 'adminRemarks', 'reviewedAt', 'reviewedBy'
+        ])
+        && data.userId == uid
+        && data.verificationType == 'provider'
+        && personal is map
+        && personal.keys().hasOnly(['fullName', 'email', 'mobile'])
+        && personal.fullName is string
+        && personal.fullName.size() > 0
+        && personal.fullName.size() <= 120
+        && personal.email is string
+        && personal.email.size() > 0
+        && personal.email.size() <= 254
+        && personal.mobile is string
+        && personal.mobile.size() > 0
+        && personal.mobile.size() <= 30
+        && business is map
+        && business.keys().hasOnly([
+          'businessName', 'address', 'city', 'category', 'skills', 'services',
+          'yearsExperience', 'description'
+        ])
+        && business.businessName is string
+        && business.businessName.size() <= 120
+        && business.address is string
+        && business.address.size() > 0
+        && business.address.size() <= 300
+        && business.city is string
+        && business.city.size() > 0
+        && business.city.size() <= 100
+        && business.category is string
+        && business.category.size() > 0
+        && business.category.size() <= 100
+        && (!business.keys().hasAny(['skills'])
+          || (business.skills is string && business.skills.size() <= 1200))
+        && (!business.keys().hasAny(['services'])
+          || (business.services is list && business.services.size() <= 40))
+        && business.yearsExperience is number
+        && business.yearsExperience >= 0
+        && business.yearsExperience <= 80
+        && business.description is string
+        && business.description.size() > 0
+        && business.description.size() <= 1200
+        && identity is map
+        && identity.keys().hasOnly(['documentType', 'expiryDate'])
+        && identity.documentType in [
+          'National identity card', 'Passport', "Driver's licence", 'Other government-issued ID'
+        ]
+        && identity.expiryDate is string
+        && identity.expiryDate.size() <= 10
+        && skill is map
+        && skill.keys().hasOnly(['methods', 'certificates', 'experience', 'portfolio'])
+        && skill.methods is list
+        && skill.methods.size() > 0
+        && skill.methods.size() <= 3
+        && skill.methods.hasOnly(['certificate', 'experience', 'portfolio'])
+        && skill.certificates is list
+        && experience is map
+        && experience.keys().hasOnly([
+          'years', 'previousWorkDescription', 'references', 'referencesPublic', 'workPhotos'
+        ])
+        && (!experience.keys().hasAny(['referencesPublic']) || experience.referencesPublic is bool)
+        && ((!skill.methods.hasAny(['certificate']) && skill.certificates.size() == 0)
+          || (skill.methods.hasAny(['certificate']) && skill.certificates.size() > 0))
+        && ((!skill.methods.hasAny(['experience']) && experience.keys().size() == 0)
+          || (skill.methods.hasAny(['experience'])
+            && experience.keys().hasAll([
+              'years', 'previousWorkDescription', 'references', 'workPhotos'
+            ])
+            && experience.years is number
+            && experience.years >= 0
+            && experience.years <= 80
+            && experience.previousWorkDescription is string
+            && experience.previousWorkDescription.size() > 0
+            && experience.previousWorkDescription.size() <= 1200
+            && experience.references is list
+            && experience.workPhotos is list))
+        && skill.portfolio is list
+        && ((!skill.methods.hasAny(['portfolio']) && skill.portfolio.size() == 0)
+          || (skill.methods.hasAny(['portfolio']) && skill.portfolio.size() > 0))
+        && attachments is map
+        && attachments.keys().hasAll([
+          'identityDocument', 'certificates', 'experiencePhotos', 'portfolio'
+        ])
+        && attachments.keys().hasOnly([
+          'profilePicture', 'identityDocument', 'certificates',
+          'experiencePhotos', 'portfolio'
+        ])
+        && validVerificationUpload(attachments.identityDocument)
+        && (!checkProfilePicture
+          || !attachments.keys().hasAny(['profilePicture'])
+          || validProfilePicture(attachments.profilePicture))
+        && attachments.certificates is list
+        && attachments.experiencePhotos is list
+        && attachments.portfolio is list
+        && attachments.certificates.size() == skill.certificates.size()
+        && ((!skill.methods.hasAny(['experience']) && attachments.experiencePhotos.size() == 0)
+          || (skill.methods.hasAny(['experience'])
+            && attachments.experiencePhotos.size() == experience.workPhotos.size()))
+        && attachments.portfolio.size() == skill.portfolio.size()
+        && (skill.methods.hasAny(['certificate']) || attachments.certificates.size() == 0)
+        && (skill.methods.hasAny(['portfolio']) || attachments.portfolio.size() == 0);
+    }
+
+    function validGalleryProject(data, providerUid) {
+      return data.keys().hasAll([
+          'providerId', 'title', 'description', 'category', 'imageDataUrl',
+          'imageSizeBytes', 'completedAt', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'providerId', 'title', 'description', 'category', 'imageDataUrl',
+          'imageSizeBytes', 'completedAt', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.providerId == providerUid
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && data.description is string
+        && data.description.size() <= 1200
+        && data.category is string
+        && data.category.size() > 0
+        && data.category.size() <= 100
+        && data.imageDataUrl is string
+        && data.imageDataUrl.size() <= 280000
+        && data.imageDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$')
+        && data.imageSizeBytes is int
+        && data.imageSizeBytes > 0
+        && data.imageSizeBytes <= 204800
+        && data.completedAt is string
+        && data.completedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.visibility in ['public', 'private']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasRequiredProviderVerification(uid) {
+      let path = /databases/$(database)/documents/verificationRequests/$(uid);
+      let verification = getAfter(path);
+      let application = verification.data;
+      return existsAfter(path)
+        && application.verificationStatus == 'verified'
+        && validVerificationForm(application, uid, false);
+    }
+
+    function hasApprovedProviderAfter(uid) {
+      let path = /databases/$(database)/documents/providers/$(uid);
+      let provider = getAfter(path);
+      return existsAfter(path)
+        && provider.data.approvalStatus == 'approved'
+        && provider.data.verificationStatus == 'verified';
+    }
+
+    function hasVerifiedReviewAfter(uid) {
+      let path = /databases/$(database)/documents/verificationRequests/$(uid);
+      let verification = getAfter(path);
+      return existsAfter(path)
+        && verification.data.verificationStatus == 'verified'
+        && verification.data.reviewedAt == request.time
+        && verification.data.reviewedBy == request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow read: if own(uid) || admin();
+      allow create: if own(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['Customer', 'Service Provider'];
+      allow update: if admin()
+        || (own(uid)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'blocked', 'uid']));
+      allow delete: if admin();
+    }
+
+    match /providers/{uid} {
+      allow read: if (resource.data.approvalStatus == 'approved'
+          && resource.data.verificationStatus == 'verified')
+        || own(uid) || admin();
+      allow create: if own(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.keys().hasAll([
+          'uid', 'name', 'email', 'approvalStatus', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'approvalStatus', 'createdAt', 'active'
+        ])
+        && request.resource.data.createdAt is timestamp
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider';
+      allow update: if (admin()
+          && request.auth.uid != uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'approvalStatus', 'verificationStatus', 'image', 'name', 'business',
+            'category', 'service', 'services', 'skills', 'description', 'address',
+            'city', 'location', 'experience', 'practicalExperienceYears',
+            'previousWorkDescription', 'customerReferences', 'portfolioProjects'
+          ])
+          && request.resource.data.approvalStatus in ['pending', 'approved', 'rejected']
+          && ((request.resource.data.approvalStatus == 'approved'
+              && request.resource.data.verificationStatus == 'verified'
+              && ((resource.data.approvalStatus == 'approved'
+                  && resource.data.verificationStatus == 'verified')
+                || hasVerifiedReviewAfter(uid)))
+            || (request.resource.data.approvalStatus == 'pending'
+              && request.resource.data.verificationStatus in [
+                'under_review', 'rejected', 'resubmission_required'
+              ]))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['image'])
+            || (request.resource.data.approvalStatus == 'approved'
+              && validProfilePicture(getAfter(
+                /databases/$(database)/documents/verificationRequests/$(uid)
+              ).data.attachments.profilePicture)
+              && request.resource.data.image == getAfter(
+                /databases/$(database)/documents/verificationRequests/$(uid)
+              ).data.attachments.profilePicture.dataUrl)))
+        || (own(uid)
+          && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.approvalStatus == resource.data.approvalStatus
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'business', 'service', 'category', 'skills', 'experience',
+            'location', 'description', 'image', 'phone', 'price', 'availability',
+            'availabilityHolidays'
+          ])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['availabilityHolidays'])
+            || (request.resource.data.availabilityHolidays is list
+              && request.resource.data.availabilityHolidays.size() <= 7
+              && request.resource.data.availabilityHolidays.hasOnly([
+                'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+              ])))
+          && (resource.data.approvalStatus != 'approved'
+            || request.resource.data.experience == resource.data.experience));
+      allow delete: if admin();
+    }
+
+    match /verificationRequests/{uid} {
+      allow read: if admin()
+        || (own(uid)
+          && (!exists(/databases/$(database)/documents/verificationRequests/$(uid))
+            || resource.data.userId == uid));
+      allow create: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+        && exists(/databases/$(database)/documents/providers/$(uid))
+        && request.resource.data.keys().hasOnly([
+          'userId', 'verificationType', 'personalDetails', 'businessDetails',
+          'identityVerification', 'skillVerification', 'verificationStatus',
+          'attachments', 'submittedAt'
+        ])
+        && request.resource.data.verificationStatus == 'pending'
+        && request.resource.data.submittedAt == request.time
+        && validVerificationForm(request.resource.data, uid, true);
+      allow update: if admin() && request.auth.uid != uid
+        ? (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['businessDetails'])
+            ? request.resource.data.businessDetails.diff(resource.data.businessDetails)
+                .affectedKeys().hasOnly(['category'])
+              && request.resource.data.verificationStatus == resource.data.verificationStatus
+              && validVerificationForm(request.resource.data, uid, true)
+            : request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'verificationStatus', 'adminRemarks', 'reviewedAt', 'reviewedBy'
+              ])
+              && request.resource.data.verificationStatus in [
+                'under_review', 'verified', 'rejected', 'resubmission_required'
+              ]
+              && request.resource.data.adminRemarks is string
+              && request.resource.data.adminRemarks.size() <= 1200
+              && request.resource.data.reviewedAt == request.time
+              && request.resource.data.reviewedBy == request.auth.uid
+              && (request.resource.data.verificationStatus
+                    in ['under_review', 'verified']
+                || request.resource.data.adminRemarks.size() >= 5)
+              && (request.resource.data.verificationStatus != 'verified'
+                || (hasRequiredProviderVerification(uid) && hasApprovedProviderAfter(uid))))
+        : (own(uid)
+            && resource.data.userId == uid
+            && resource.data.verificationStatus in ['rejected', 'resubmission_required']
+            && request.resource.data.userId == uid
+            && request.resource.data.verificationStatus == resource.data.verificationStatus
+            && request.resource.data.submittedAt == request.time
+            && request.resource.data.keys().hasOnly([
+              'userId', 'verificationType', 'personalDetails', 'businessDetails',
+              'identityVerification', 'skillVerification', 'attachments',
+              'verificationStatus', 'submittedAt', 'adminRemarks', 'reviewedAt',
+              'reviewedBy'
+            ])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'personalDetails', 'businessDetails', 'identityVerification',
+              'skillVerification', 'attachments', 'submittedAt'
+            ])
+            && validVerificationForm(request.resource.data, uid, true));
+      allow delete: if false;
+    }
+
+    match /verificationReviews/{uid}/history/{reviewId} {
+      allow read, write: if admin();
+    }
+
+    match /providerGallery/{providerUid}/projects/{projectId} {
+      allow read: if admin()
+        || own(providerUid)
+        || (providerApproved(providerUid) && resource.data.visibility == 'public');
+      allow create: if (admin() || own(providerUid))
+        && validGalleryProject(request.resource.data, providerUid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if (admin() || own(providerUid))
+        && validGalleryProject(request.resource.data, providerUid)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'imageDataUrl', 'imageSizeBytes',
+          'completedAt', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if admin() || own(providerUid);
+    }
+
+    match /categories/{id} {
+      allow read: if true;
+      allow create: if admin()
+        && validCategory(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if admin()
+        && validCategory(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'commission', 'active', 'description',
+          'verificationSuggestions', 'updatedAt'
+        ]);
+      allow delete: if admin();
+    }
+
+    match /services/{id} {
+      allow read: if admin()
+        || (resource.data.providerId is string
+          && (own(resource.data.providerId) || providerApproved(resource.data.providerId)));
+      allow create, update, delete: if false;
+    }
+
+    match /bookings/{id} {
+      allow create: if signedIn()
+        && validBooking(request.resource.data, id)
+        && request.resource.data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Customer'
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && providerApproved(request.resource.data.providerId)
+        && bookingWeekdayIsNotHoliday(request.resource.data)
+        && ((!request.resource.data.keys().hasAny(['bookingType'])
+            && request.resource.data.keys().hasAll(['categoryId', 'commissionRate'])
+            && bookingCategoryMatches(request.resource.data)
+            && ((request.resource.data.paymentMethod == 'Cash'
+                && !request.resource.data.keys().hasAny(['paymentStatus'])
+                && existsAfter(/databases/$(database)/documents/transactions/$(id))
+                && getAfter(/databases/$(database)/documents/transactions/$(id)).data.bookingId == id
+                && getAfter(/databases/$(database)/documents/transactions/$(id)).data.userId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/transactions/$(id)).data.providerId == request.resource.data.providerId
+                && getAfter(/databases/$(database)/documents/transactions/$(id)).data.amount == request.resource.data.amount
+                && getAfter(/databases/$(database)/documents/transactions/$(id)).data.paymentMethod == 'Cash')
+              || (request.resource.data.paymentMethod == 'Online'
+                && request.resource.data.paymentStatus == 'PENDING'
+                && !existsAfter(/databases/$(database)/documents/transactions/$(id)))))
+          || (request.resource.data.bookingType == 'DIRECT'
+            && request.resource.data.paymentMethod == 'Quotation'
+            && request.resource.data.paymentStatus == 'AWAITING_QUOTATION'
+            && request.resource.data.keys().hasAny(['endTime'])
+            && !existsAfter(/databases/$(database)/documents/transactions/$(id)))
+        )
+        && existsAfter(/databases/$(database)/documents/bookingSlots/$(request.resource.data.providerId + '_' + request.resource.data.date + '_' + request.resource.data.time))
+        && getAfter(/databases/$(database)/documents/bookingSlots/$(request.resource.data.providerId + '_' + request.resource.data.date + '_' + request.resource.data.time)).data.bookingId == id;
+      allow read: if admin()
+        || (signedIn()
+          && (resource.data.customerId == request.auth.uid
+            || resource.data.providerId == request.auth.uid));
+      allow update: if admin()
+          && validBooking(request.resource.data, id)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'adminNote', 'adminUpdatedBy'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adminUpdatedBy'])
+            || request.resource.data.adminUpdatedBy == request.auth.uid)
+          && (resource.data.paymentMethod != 'Online'
+            || (resource.data.paymentStatus == 'PAID'
+              && request.resource.data.status in ['PENDING', 'ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'DISPUTED'])
+            || (resource.data.paymentStatus != 'PAID'
+              && request.resource.data.status in ['PENDING', 'CANCELLED', 'REJECTED']))
+          && (!exists(/databases/$(database)/documents/paymentOrders/$(id))
+            || get(/databases/$(database)/documents/paymentOrders/$(id)).data.status != 'VERIFYING')
+        || (admin()
+          && resource.data.bookingType == 'DIRECT'
+          && resource.data.paymentMethod == 'Cash'
+          && resource.data.paymentStatus == 'PENDING_COLLECTION'
+          && request.resource.data.paymentStatus == 'PAID'
+          && validBooking(request.resource.data, id)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'paymentStatus', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/transactions/$(id))
+          && getAfter(/databases/$(database)/documents/transactions/$(id)).data.status == 'PAID'
+          && existsAfter(/databases/$(database)/documents/quotations/$(resource.data.acceptedQuotationId))
+          && getAfter(/databases/$(database)/documents/quotations/$(resource.data.acceptedQuotationId)).data.paymentStatus == 'PAID')
+        || (signedIn()
+          && resource.data.customerId == request.auth.uid
+          && request.resource.data.customerId == resource.data.customerId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && ((request.resource.data.status == 'CANCELLED'
+              && resource.data.status in ['PENDING', 'ACCEPTED', 'CONFIRMED', 'REJECTED'])
+              && (resource.data.paymentMethod != 'Online'
+                || (resource.data.paymentStatus != 'PAID'
+                  && (!exists(/databases/$(database)/documents/paymentOrders/$(id))
+                    || get(/databases/$(database)/documents/paymentOrders/$(id)).data.status != 'VERIFYING')
+                  && (resource.data.bookingType != 'DIRECT'
+                    || !exists(/databases/$(database)/documents/quotationPaymentOrders/$(resource.data.acceptedQuotationId))
+                    || get(/databases/$(database)/documents/quotationPaymentOrders/$(resource.data.acceptedQuotationId)).data.status != 'VERIFYING')))
+            || (request.resource.data.status == 'DISPUTED'
+              && resource.data.status in ['IN_PROGRESS', 'COMPLETED'])))
+        || (signedIn()
+          && resource.data.bookingType == 'DIRECT'
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == 'ACCEPTED'
+          && resource.data.paymentMethod == 'Quotation'
+          && resource.data.paymentStatus == 'AWAITING_QUOTATION'
+          && request.resource.data.status == 'ACCEPTED'
+          && request.resource.data.paymentMethod == 'Quotation'
+          && request.resource.data.paymentStatus == 'AWAITING_QUOTATION'
+          && request.resource.data.amount == 0
+          && request.resource.data.acceptedQuotationId is string
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'acceptedQuotationId', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && validBooking(request.resource.data, id)
+          && directQuotationMatches(request.resource.data, request.resource.data.acceptedQuotationId, 'ACCEPTED'))
+        || (signedIn()
+          && resource.data.bookingType == 'DIRECT'
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == 'ACCEPTED'
+          && resource.data.paymentMethod == 'Quotation'
+          && resource.data.paymentStatus == 'AWAITING_QUOTATION'
+          && request.resource.data.acceptedQuotationId == resource.data.acceptedQuotationId
+          && request.resource.data.paymentMethod in ['Cash', 'Online']
+          && request.resource.data.paymentStatus == (request.resource.data.paymentMethod == 'Cash'
+            ? 'PENDING_COLLECTION' : 'PENDING')
+          && request.resource.data.status == (request.resource.data.paymentMethod == 'Cash'
+            ? 'CONFIRMED' : 'ACCEPTED')
+          && request.resource.data.amount > 0
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'amount', 'paymentMethod', 'paymentStatus', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && validBooking(request.resource.data, id)
+          && directQuotationMatches(resource.data, resource.data.acceptedQuotationId, 'ACCEPTED')
+          && getAfter(/databases/$(database)/documents/quotations/$(resource.data.acceptedQuotationId)).data.paymentMethod == request.resource.data.paymentMethod
+          && getAfter(/databases/$(database)/documents/quotations/$(resource.data.acceptedQuotationId)).data.paymentStatus == (request.resource.data.paymentMethod == 'Cash'
+            ? 'PENDING_COLLECTION' : 'UNPAID')
+          && getAfter(/databases/$(database)/documents/quotations/$(resource.data.acceptedQuotationId)).data.grandTotal == request.resource.data.amount
+          && (request.resource.data.paymentMethod == 'Cash'
+            ? (existsAfter(/databases/$(database)/documents/transactions/$(id))
+              && getAfter(/databases/$(database)/documents/transactions/$(id)).data.status == 'PENDING_COLLECTION'
+              && getAfter(/databases/$(database)/documents/transactions/$(id)).data.quotationId == resource.data.acceptedQuotationId)
+            : !existsAfter(/databases/$(database)/documents/transactions/$(id))))
+        || (signedIn()
+          && resource.data.providerId == request.auth.uid
+          && providerApproved(request.auth.uid)
+          && request.resource.data.providerId == resource.data.providerId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && (resource.data.bookingType != 'DIRECT'
+            || ((resource.data.status == 'PENDING'
+                && request.resource.data.status in ['ACCEPTED', 'REJECTED'])
+              || (resource.data.status == 'ACCEPTED'
+                && request.resource.data.status == 'REJECTED')
+              || (resource.data.status == 'CONFIRMED'
+                && request.resource.data.status == 'IN_PROGRESS')
+              || (resource.data.status == 'IN_PROGRESS'
+                && request.resource.data.status == 'COMPLETED')))
+          && (resource.data.paymentMethod != 'Online' || resource.data.paymentStatus == 'PAID')
+          && !(resource.data.paymentMethod == 'Online'
+            && resource.data.paymentStatus == 'PAID'
+            && request.resource.data.status == 'REJECTED')
+          && ((resource.data.status == 'PENDING'
+              && request.resource.data.status in ['ACCEPTED', 'REJECTED'])
+            || (resource.data.status == 'ACCEPTED'
+              && request.resource.data.status in ['CONFIRMED', 'REJECTED', 'IN_PROGRESS'])
+            || (resource.data.status == 'CONFIRMED'
+              && request.resource.data.status == 'IN_PROGRESS')
+            || (resource.data.status == 'IN_PROGRESS'
+              && request.resource.data.status == 'COMPLETED')));
+      allow delete: if admin();
+    }
+
+    match /quotations/{quotationId} {
+      allow create: if signedIn()
+        && validQuotation(request.resource.data, quotationId)
+        && request.resource.data.providerId == request.auth.uid
+        && providerApproved(request.auth.uid)
+        && request.resource.data.status == 'SENT'
+        && request.resource.data.paymentStatus == 'UNPAID'
+        && !request.resource.data.keys().hasAny([
+          'paymentMethod', 'acceptedAt', 'rejectedAt', 'paidAt'
+        ])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && quotationBookingMatches(request.resource.data);
+      allow get: if signedIn()
+        && request.auth.uid in [resource.data.providerId, resource.data.customerId];
+      allow list: if signedIn()
+        && (request.auth.uid == resource.data.providerId
+          || request.auth.uid == resource.data.customerId);
+      allow update: if (signedIn()
+          && resource.data.customerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'paymentMethod', 'paymentStatus',
+            'acceptedAt', 'rejectedAt', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && (
+            (resource.data.status == 'SENT'
+              && request.resource.data.status in ['ACCEPTED', 'REJECTED']
+              && resource.data.paymentStatus == 'UNPAID'
+              && request.resource.data.paymentStatus == 'UNPAID'
+              && !request.resource.data.keys().hasAny(['paymentMethod'])
+              && ((request.resource.data.status == 'ACCEPTED'
+                  && request.resource.data.acceptedAt == request.time
+                  && !request.resource.data.keys().hasAny(['rejectedAt']))
+                || (request.resource.data.status == 'REJECTED'
+                  && request.resource.data.rejectedAt == request.time
+                  && !request.resource.data.keys().hasAny(['acceptedAt'])))
+              && (!bookingIsDirect(resource.data.bookingId)
+                || request.resource.data.status != 'ACCEPTED'
+                || directBookingHasQuotation(resource.data.bookingId, quotationId, 'ACCEPTED')))
+            || (resource.data.status == 'ACCEPTED'
+              && resource.data.paymentStatus == 'UNPAID'
+              && !resource.data.keys().hasAny(['paymentMethod'])
+              && request.resource.data.status == 'ACCEPTED'
+              && request.resource.data.paymentMethod in ['Cash', 'Online']
+              && ((request.resource.data.paymentMethod == 'Cash'
+                  && request.resource.data.paymentStatus == 'PENDING_COLLECTION')
+                || (request.resource.data.paymentMethod == 'Online'
+                  && request.resource.data.paymentStatus == 'UNPAID'))
+              && (!bookingIsDirect(resource.data.bookingId)
+                || directBookingPaymentMatches(
+                    resource.data.bookingId,
+                    quotationId,
+                    request.resource.data.paymentMethod,
+                    request.resource.data.grandTotal
+                )))
+            || (resource.data.status == 'ACCEPTED'
+              && request.resource.data.status == 'CANCELLED'
+              && resource.data.paymentStatus != 'PAID'
+              && request.resource.data.paymentStatus == resource.data.paymentStatus
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+              && existsAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId))
+              && directBookingHasQuotation(resource.data.bookingId, quotationId, 'CANCELLED'))
+          ))
+        || (admin()
+          && resource.data.status == 'ACCEPTED'
+          && resource.data.paymentMethod == 'Cash'
+          && resource.data.paymentStatus == 'PENDING_COLLECTION'
+          && request.resource.data.status == 'ACCEPTED'
+          && request.resource.data.paymentMethod == 'Cash'
+          && request.resource.data.paymentStatus == 'PAID'
+          && request.resource.data.paidAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'paymentStatus', 'paidAt', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && directBookingHasQuotation(resource.data.bookingId, quotationId, 'CONFIRMED')
+          && getAfter(/databases/$(database)/documents/transactions/$(resource.data.bookingId)).data.status == 'PAID');
+      allow delete: if false;
+    }
+
+    match /bookingSlots/{slotId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && slotId == request.resource.data.providerId + '_' + request.resource.data.date + '_' + request.resource.data.time
+        && request.resource.data.keys().hasAll([
+          'providerId', 'bookingId', 'date', 'time', 'status', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'providerId', 'bookingId', 'date', 'time', 'endTime', 'status', 'updatedAt'
+        ])
+        && request.resource.data.providerId is string
+        && request.resource.data.bookingId is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time.matches('^(([01][0-9]|2[0-3]):[0-5][0-9]|(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM))$')
+        && (!request.resource.data.keys().hasAny(['endTime'])
+          || (request.resource.data.endTime is string
+            && request.resource.data.endTime.matches('^(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)$')))
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.updatedAt == request.time
+        && bookingMatchesSlot(request.resource.data);
+      allow update: if signedIn()
+        && slotId == request.resource.data.providerId + '_' + request.resource.data.date + '_' + request.resource.data.time
+        && request.resource.data.keys().hasOnly([
+          'providerId', 'bookingId', 'date', 'time', 'endTime', 'status', 'updatedAt'
+        ])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['endTime'])
+        && request.resource.data.updatedAt == request.time
+        && ((resource.data.status == 'ACTIVE'
+            && request.resource.data.status == 'RELEASED'
+            && request.resource.data.bookingId == resource.data.bookingId
+            && (admin()
+              || request.auth.uid == get(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.customerId
+              || request.auth.uid == resource.data.providerId)
+            && existsAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status in ['CANCELLED', 'REJECTED', 'COMPLETED'])
+          || (resource.data.status == 'RELEASED'
+            && request.resource.data.status == 'ACTIVE'
+            && request.resource.data.bookingId != resource.data.bookingId
+            && bookingMatchesSlot(request.resource.data)));
+      allow delete: if false;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if admin()
+        || (signedIn()
+          && (!exists(/databases/$(database)/documents/transactions/$(transactionId))
+            || resource.data.userId == request.auth.uid
+            || resource.data.providerId == request.auth.uid));
+      allow list: if admin()
+        || (signedIn()
+          && (resource.data.userId == request.auth.uid
+            || resource.data.providerId == request.auth.uid));
+      allow create: if signedIn()
+        && validNewTransaction(request.resource.data, transactionId)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(transactionId))
+        && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.customerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.providerId == request.resource.data.providerId
+        && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.amount == request.resource.data.amount
+        && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.paymentMethod == request.resource.data.paymentMethod
+        && (!request.resource.data.keys().hasAny(['quotationId'])
+          || (getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.bookingType == 'DIRECT'
+            && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.acceptedQuotationId == request.resource.data.quotationId
+            && existsAfter(/databases/$(database)/documents/quotations/$(request.resource.data.quotationId))
+            && getAfter(/databases/$(database)/documents/quotations/$(request.resource.data.quotationId)).data.bookingId == transactionId
+            && getAfter(/databases/$(database)/documents/quotations/$(request.resource.data.quotationId)).data.paymentMethod == 'Cash'
+            && getAfter(/databases/$(database)/documents/quotations/$(request.resource.data.quotationId)).data.paymentStatus == 'PENDING_COLLECTION'));
+      allow update: if (admin()
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.history is list
+          && request.resource.data.history.size() == resource.data.history.size() + 1
+          && resource.data.status == 'PENDING_COLLECTION'
+          && resource.data.paymentMethod == 'Cash'
+          && request.resource.data.status == 'PAID'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'history'
+          ]))
+        || ((admin()
+          || (signedIn() && request.auth.uid in [resource.data.userId, resource.data.providerId]))
+          && resource.data.status in ['PENDING_COLLECTION', 'SIMULATED']
+          && request.resource.data.status == 'VOIDED'
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.history is list
+          && request.resource.data.history.size() == resource.data.history.size() + 1
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'history'
+          ])
+          && existsAfter(/databases/$(database)/documents/bookings/$(transactionId))
+          && getAfter(/databases/$(database)/documents/bookings/$(transactionId)).data.status in ['CANCELLED', 'REJECTED']);
+      allow delete: if false;
+    }
+
+    match /paymentOrders/{bookingId} {
+      allow read, write: if false;
+    }
+
+    match /quotationPaymentOrders/{quotationId} {
+      allow read, write: if false;
+    }
+
+    match /quotationPayments/{quotationId} {
+      allow read, write: if false;
+    }
+
+    match /commissions/{id} {
+      allow get: if admin()
+        || (signedIn()
+          && (!exists(/databases/$(database)/documents/commissions/$(id))
+            || resource.data.providerId == request.auth.uid));
+      allow list: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
+      allow create: if admin()
+        || (signedIn()
+          && request.resource.data.providerId == request.auth.uid
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.bookingId is string
+          && id == 'COM' + request.resource.data.bookingId
+          && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.providerId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'COMPLETED'
+          && request.resource.data.keys().hasAll([
+            'bookingId', 'providerId', 'commissionRate', 'amount', 'providerAmount', 'status', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'bookingId', 'providerId', 'commissionRate', 'amount', 'providerAmount', 'status', 'createdAt'
+          ])
+          && request.resource.data.commissionRate is number
+          && request.resource.data.commissionRate
+            == getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate
+          && request.resource.data.amount is number
+          && request.resource.data.providerAmount is number
+          && request.resource.data.amount >= 0
+          && request.resource.data.providerAmount >= 0
+          && request.resource.data.amount + request.resource.data.providerAmount
+            >= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount - 0.000001
+          && request.resource.data.amount + request.resource.data.providerAmount
+            <= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount + 0.000001
+          && request.resource.data.amount
+            >= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount
+              * getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate / 100 - 0.000001
+          && request.resource.data.amount
+            <= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount
+              * getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate / 100 + 0.000001
+          && request.resource.data.createdAt == request.time);
+      allow update, delete: if admin();
+    }
+
+    match /payouts/{id} {
+      allow read: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
+      allow write: if admin();
+    }
+
+    match /subscriptionPlans/{id} {
+      allow read: if admin() || resource.data.active == true;
+      allow write: if admin();
+    }
+
+    match /subscriptions/{id} {
+      allow read: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update: if admin();
+      allow delete: if admin();
+    }
+
+    match /featuredPackages/{id} {
+      allow read: if admin() || resource.data.active == true;
+      allow write: if admin();
+    }
+
+    match /featuredRequests/{id} {
+      allow read: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
+      allow create, update, delete: if admin();
+    }
+
+    match /featuredListings/{id} {
+      allow read: if admin()
+        || (signedIn() && resource.data.providerId == request.auth.uid)
+        || resource.data.status == 'ACTIVE';
+      allow write: if false;
+    }
+
+    match /complaints/{id} {
+      allow create: if signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['Customer', 'Service Provider']
+        && request.resource.data.keys().hasAll([
+          'userId', 'role', 'bookingId', 'details', 'status', 'adminResponse', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'userId', 'role', 'bookingId', 'details', 'status', 'adminResponse', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.role == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        && request.resource.data.bookingId is string
+        && request.resource.data.bookingId.size() <= 132
+        && (request.resource.data.bookingId == ''
+          || (exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+            && (get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.customerId == request.auth.uid
+              || get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.providerId == request.auth.uid)))
+        && request.resource.data.details is string
+        && request.resource.data.details.size() >= 10
+        && request.resource.data.details.size() <= 3000
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.adminResponse == ''
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow read: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'adminResponse', 'updatedAt'
+        ])
+        && request.resource.data.status in ['PENDING', 'IN_PROGRESS', 'RESOLVED', 'REJECTED']
+        && request.resource.data.adminResponse is string
+        && request.resource.data.adminResponse.size() <= 1200
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if admin();
+    }
+
+    match /modulePaymentOrders/{id} {
+      allow read, write: if false;
+    }
+
+    match /providerPayoutLocks/{uid} {
+      allow read, write: if false;
+    }
+
+    match /notifications/{id} {
+      allow read, update: if signedIn()
+        && (resource.data.userId == request.auth.uid || admin());
+      allow create: if signedIn()
+        && validQuotationNotification(request.resource.data);
+      allow delete: if admin();
+    }
+
+    match /conversations/{conversationId} {
+      allow read: if signedIn()
+        && request.auth.uid in [resource.data.customerId, resource.data.providerId];
+      allow create: if signedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.providerId is string
+        && providerApproved(request.resource.data.providerId);
+      allow update: if signedIn()
+        && request.auth.uid in [resource.data.customerId, resource.data.providerId]
+        && (request.auth.uid != resource.data.providerId || providerApproved(request.auth.uid));
+
+      match /messages/{messageId} {
+        allow read, create: if signedIn()
+          && request.auth.uid in [
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId,
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerId
+          ];
+      }
+    }
+
+    match /reviews/{id} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
+      allow update, delete: if admin();
+    }
+  }
+}

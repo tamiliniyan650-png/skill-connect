@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Availability</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">SkillConnect</a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html">Overview</a>
+        <a class="active" href="availability.html">Availability</a>
+        <a href="appointments.html">Appointments</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu>☰</button><strong>Availability</strong></header>
+      <section class="dashboard-content">
+        <h1>Manage time slots</h1>
+        <article class="card" style="max-width:700px">
+          <div class="card-body">
+            <form class="form-grid" id="availabilityForm">
+              <div class="field">
+                <label for="slotDay">Day</label>
+                <select id="slotDay" name="day" required>
+                  <option value="">Select a weekday</option>
+                  <option>Monday</option>
+                  <option>Tuesday</option>
+                  <option>Wednesday</option>
+                  <option>Thursday</option>
+                  <option>Friday</option>
+                  <option>Saturday</option>
+                  <option>Sunday</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="slotStartHour">Start Time</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+                  <select id="slotStartHour" name="startHour" aria-label="Hour" required>
+                    <option value="">HH</option>
+                    <option>01</option><option>02</option><option>03</option><option>04</option>
+                    <option>05</option><option>06</option><option>07</option><option>08</option>
+                    <option>09</option><option>10</option><option>11</option><option>12</option>
+                  </select>
+                  <select id="slotStartMinute" name="startMinute" aria-label="Minute" required>
+                    <option value="">MM</option>
+                  </select>
+                  <select id="slotStartPeriod" name="startPeriod" aria-label="AM or PM" required>
+                    <option value="">AM/PM</option><option>AM</option><option>PM</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="slotEndHour">End Time</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+                  <select id="slotEndHour" name="endHour" aria-label="End hour" required>
+                    <option value="">HH</option>
+                    <option>01</option><option>02</option><option>03</option><option>04</option>
+                    <option>05</option><option>06</option><option>07</option><option>08</option>
+                    <option>09</option><option>10</option><option>11</option><option>12</option>
+                  </select>
+                  <select id="slotEndMinute" name="endMinute" aria-label="End minute" required>
+                    <option value="">MM</option>
+                  </select>
+                  <select id="slotEndPeriod" name="endPeriod" aria-label="End AM or PM" required>
+                    <option value="">AM/PM</option><option>AM</option><option>PM</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field full">
+                <label for="slotLabel">Time Slot Label</label>
+                <input id="slotLabel" name="slot" type="text" maxlength="120" placeholder="Morning appointments" required>
+              </div>
+              <button class="btn btn-primary" id="slotSubmitButton" type="submit">Add slot</button>
+              <button class="btn btn-outline" id="cancelSlotEdit" type="button" style="display:none">Cancel edit</button>
+            </form>
+            <p class="muted" style="margin:22px 0 10px">A holiday marks that weekday unavailable all day each week. Your configured time slots will remain saved.</p>
+            <form class="form-grid" id="holidayForm" style="margin-top:22px">
+              <div class="field">
+                <label for="holidayDay">Holiday weekday</label>
+                <select id="holidayDay" name="day" required>
+                  <option value="">Select a weekday</option>
+                  <option>Monday</option>
+                  <option>Tuesday</option>
+                  <option>Wednesday</option>
+                  <option>Thursday</option>
+                  <option>Friday</option>
+                  <option>Saturday</option>
+                  <option>Sunday</option>
+                </select>
+              </div>
+              <button class="btn btn-secondary" id="holidaySubmitButton" type="submit">Mark as Holiday</button>
+              <button class="btn btn-outline" id="cancelHolidayEdit" type="button" style="display:none">Cancel edit</button>
+            </form>
+            <div id="slots" style="margin-top:20px" aria-live="polite">
+              <div class="empty-state">Loading configured slots...</div>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { formatTime, getTimeSlotRange, initShell, toast } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import {
+      addProviderAvailability,
+      getProvider,
+      markProviderHoliday,
+      removeProviderHoliday,
+      updateProviderAvailability,
+      updateProviderHoliday
+    } from "../js/providers.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session) {
+      initShell("Service Provider");
+      const form = document.getElementById("availabilityForm");
+      const holidayForm = document.getElementById("holidayForm");
+      const list = document.getElementById("slots");
+      const slotSubmitButton = document.getElementById("slotSubmitButton");
+      const cancelSlotEdit = document.getElementById("cancelSlotEdit");
+      const holidaySubmitButton = document.getElementById("holidaySubmitButton");
+      const cancelHolidayEdit = document.getElementById("cancelHolidayEdit");
+      const minuteSelects = [
+        document.getElementById("slotStartMinute"),
+        document.getElementById("slotEndMinute")
+      ];
+      const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+      let editingSlotIndex = null;
+      let editingHolidayDay = null;
+      let configuredAvailability = [];
+      for (const minuteSelect of minuteSelects) {
+        for (let minute = 0; minute < 60; minute += 1) {
+          const value = String(minute).padStart(2, "0");
+          minuteSelect.add(new Option(value, value));
+        }
+      }
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+
+      function render(slots, holidays) {
+        const slotMarkup = slots.map((item, index) => {
+              const entry = typeof item === "string"
+                ? { day: "Every day", start: "", slot: item }
+                : item || {};
+              const range = getTimeSlotRange(item);
+              return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px">
+                <div style="min-width:0;overflow-wrap:anywhere">
+                  <strong>${escapeHtml(entry.day || "Day not set")}</strong>
+                ${range ? ` · ${escapeHtml(range.start)} – ${escapeHtml(range.end)}` : entry.start ? ` · ${escapeHtml(formatTime(entry.start))} · End time not set` : ""}
+                ${entry.slot ? ` · ${escapeHtml(entry.slot)}` : ""}
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" data-action="edit-slot" data-index="${index}">Edit</button>
+              </div>`;
+            }).join("");
+        const holidayMarkup = holidays.map(day => `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #BFDBFE;border-radius:10px;margin-bottom:8px;background:#EAF1FF">
+            <div style="min-width:0;overflow-wrap:anywhere"><strong>${escapeHtml(day)}</strong> <span class="badge">Holiday</span><div class="muted" style="margin-top:4px">Unavailable all day</div></div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
+              <button class="btn btn-outline btn-sm" type="button" data-action="edit-holiday" data-day="${escapeHtml(day)}">Edit Holiday</button>
+              <button class="btn btn-danger btn-sm" type="button" data-action="remove-holiday" data-day="${escapeHtml(day)}">Remove Holiday</button>
+            </div>
+          </div>`).join("");
+        list.innerHTML = slotMarkup || holidayMarkup
+          ? `${slotMarkup}${holidayMarkup}`
+          : '<div class="empty-state">No slots or holidays configured.</div>';
+      }
+
+      async function loadSlots() {
+        const provider = await getProvider(session.uid);
+        if (!provider) throw new Error("Provider profile could not be found.");
+        configuredAvailability = provider.availability;
+        render(provider.availability, provider.availabilityHolidays);
+      }
+
+      function resetSlotEdit() {
+        editingSlotIndex = null;
+        form.reset();
+        slotSubmitButton.textContent = "Add slot";
+        cancelSlotEdit.style.display = "none";
+      }
+
+      function resetHolidayEdit() {
+        editingHolidayDay = null;
+        holidayForm.reset();
+        holidaySubmitButton.textContent = "Mark as Holiday";
+        cancelHolidayEdit.style.display = "none";
+      }
+
+      function startSlotEdit(index) {
+        const item = configuredAvailability[index];
+        if (item === undefined) throw new Error("The time slot could not be found. Refresh and try again.");
+        const entry = typeof item === "string" ? { slot: item } : item || {};
+        const range = getTimeSlotRange(item);
+        const start = range?.start || formatTime(entry.start || "");
+        const end = range?.end || formatTime(entry.end || "");
+        const startParts = start.match(/^(0[1-9]|1[0-2]):([0-5]\d) (AM|PM)$/);
+        const endParts = end.match(/^(0[1-9]|1[0-2]):([0-5]\d) (AM|PM)$/);
+        form.elements.day.value = weekdays.includes(entry.day) ? entry.day : "";
+        document.getElementById("slotStartHour").value = startParts?.[1] || "";
+        document.getElementById("slotStartMinute").value = startParts?.[2] || "";
+        document.getElementById("slotStartPeriod").value = startParts?.[3] || "";
+        document.getElementById("slotEndHour").value = endParts?.[1] || "";
+        document.getElementById("slotEndMinute").value = endParts?.[2] || "";
+        document.getElementById("slotEndPeriod").value = endParts?.[3] || "";
+        form.elements.slot.value = entry.slot || "";
+        editingSlotIndex = index;
+        slotSubmitButton.textContent = "Save Changes";
+        cancelSlotEdit.style.display = "";
+      }
+
+      function startHolidayEdit(day) {
+        if (!weekdays.includes(day)) throw new Error("The holiday entry is invalid.");
+        editingHolidayDay = day;
+        holidayForm.elements.day.value = day;
+        holidaySubmitButton.textContent = "Save Holiday Changes";
+        cancelHolidayEdit.style.display = "";
+      }
+
+      loadSlots().catch(error => {
+        console.error("Could not load configured availability:", error);
+        list.innerHTML = '<div class="empty-state">Configured slots could not be loaded. Please try again.</div>';
+        toast(error.message || "Configured slots could not be loaded.", "error");
+      });
+
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const values = new FormData(form);
+        const availability = {
+          day: values.get("day"),
+          start: `${values.get("startHour")}:${values.get("startMinute")} ${values.get("startPeriod")}`,
+          end: `${values.get("endHour")}:${values.get("endMinute")} ${values.get("endPeriod")}`,
+          slot: values.get("slot")
+        };
+        slotSubmitButton.disabled = true;
+        try {
+          if (editingSlotIndex === null) await addProviderAvailability(session.uid, availability);
+          else await updateProviderAvailability(session.uid, editingSlotIndex, availability);
+          await loadSlots();
+          toast(editingSlotIndex === null ? "Availability added." : "Time slot updated.", "success");
+          resetSlotEdit();
+        } catch (error) {
+          console.error("Could not save provider availability:", error);
+          toast(error.message || "Availability could not be saved.", "error");
+        } finally {
+          slotSubmitButton.disabled = false;
+        }
+      });
+
+      holidayForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!holidayForm.reportValidity()) return;
+        const day = String(new FormData(holidayForm).get("day") || "");
+        holidaySubmitButton.disabled = true;
+        try {
+          if (editingHolidayDay === null) await markProviderHoliday(session.uid, day);
+          else await updateProviderHoliday(session.uid, editingHolidayDay, day);
+          await loadSlots();
+          toast(editingHolidayDay === null ? `${day} marked as a holiday.` : "Holiday updated.", "success");
+          resetHolidayEdit();
+        } catch (error) {
+          console.error("Could not save provider holiday:", error);
+          toast(error.message || "Holiday could not be saved.", "error");
+        } finally {
+          holidaySubmitButton.disabled = false;
+        }
+      });
+
+      cancelSlotEdit.addEventListener("click", resetSlotEdit);
+      cancelHolidayEdit.addEventListener("click", resetHolidayEdit);
+      list.addEventListener("click", async event => {
+        const button = event.target.closest("button[data-action]");
+        if (!button) return;
+        const action = button.dataset.action;
+        try {
+          if (action === "edit-slot") {
+            startSlotEdit(Number(button.dataset.index));
+          } else if (action === "edit-holiday") {
+            startHolidayEdit(button.dataset.day);
+          } else if (action === "remove-holiday") {
+            const day = button.dataset.day;
+            if (!window.confirm(`Remove the ${day} holiday?`)) return;
+            button.disabled = true;
+            await removeProviderHoliday(session.uid, day);
+            await loadSlots();
+            if (editingHolidayDay === day) resetHolidayEdit();
+            toast(`${day} holiday removed.`, "success");
+          }
+        } catch (error) {
+          if (button.isConnected) button.disabled = false;
+          console.error("Could not update configured availability:", error);
+          toast(error.message || "The availability change could not be completed.", "error");
+        }
+      });
+    }
+  </script>
+</body>
+</html>

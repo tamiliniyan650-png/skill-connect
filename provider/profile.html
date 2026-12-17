@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Provider profile</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">SkillConnect</a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html">Overview</a>
+        <a class="active" href="profile.html">Profile</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><strong>Provider profile</strong></header>
+      <section class="dashboard-content">
+        <h1>Business profile</h1>
+        <article class="card" style="max-width:700px">
+          <div class="card-body">
+            <form class="form-grid" id="profileForm">
+              <div class="field"><label for="name">Full name</label><input id="name" name="name"></div>
+              <div class="field"><label for="phone">Phone</label><input id="phone" name="phone"></div>
+              <div class="field full"><label for="email">Email</label><input id="email" name="email" type="email" readonly></div>
+              <div class="field full"><label for="description">Business description</label><textarea id="description" name="description"></textarea></div>
+              <div class="field full">
+                <label>Verification profile image</label>
+                <img id="providerImage" class="upload-preview-image" alt="Provider profile image" hidden>
+                <span id="imageNotice" class="muted">Profile image is supplied through verification.</span>
+              </div>
+              <button class="btn btn-primary" type="submit">Save profile</button>
+            </form>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, toast } from "../js/app.js";
+    import { requireAuth, requireApprovedProvider } from "../js/guards.js";
+    import { getProvider, providerImageUrl, updateOwnProvider } from "../js/providers.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session && await requireApprovedProvider(session)) {
+      initShell("Service Provider");
+      const form = document.getElementById("profileForm");
+      try {
+        const provider = await getProvider(session.uid);
+        for (const field of ["name", "email", "phone", "description"]) {
+          form.elements[field].value = provider?.[field] || session[field] || "";
+        }
+        const imageUrl = providerImageUrl(provider);
+        if (imageUrl) {
+          document.getElementById("providerImage").src = imageUrl;
+          document.getElementById("providerImage").hidden = false;
+          document.getElementById("imageNotice").hidden = true;
+        }
+      } catch (error) {
+        console.error("Could not load provider profile:", error);
+        toast("Profile could not be loaded.", "error");
+      }
+
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+          await updateOwnProvider(session.uid, {
+            name: form.elements.name.value.trim(),
+            phone: form.elements.phone.value.trim(),
+            description: form.elements.description.value.trim()
+          });
+          toast("Profile saved.", "success");
+        } catch (error) {
+          console.error("Could not save provider profile:", error);
+          toast("Profile could not be saved.", "error");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

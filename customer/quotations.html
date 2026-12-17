@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>My Quotations | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/customer.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/quotation.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a>
+        <a href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a>
+        <a class="active" href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a>
+        <a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button><strong>My Quotations</strong><button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content quotation-page">
+        <div class="quotation-section-heading">
+          <div><h1>My Quotations</h1><p class="muted">Review itemized work estimates from your providers.</p></div>
+        </div>
+        <p class="quotation-notice" id="quotationNotice" role="status" aria-live="polite" hidden></p>
+        <div class="quotation-list" id="quotationList"><div class="quotation-empty">Loading quotations…</div></div>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, money, refreshIcons, statusBadge, toast } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import {
+      chooseQuotationPayment, payQuotationOnline, respondToQuotation,
+      watchCustomerQuotations
+    } from "../js/quotations.js";
+
+    const session = requireAuth(["Customer"]);
+    if (session) {
+      initShell("Customer");
+      const list = document.getElementById("quotationList");
+      let quotations = [];
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+      const moneyPrecise = value => new Intl.NumberFormat("en-IN", {
+        style: "currency", currency: "INR", maximumFractionDigits: 2
+      }).format(Number(value) || 0);
+
+      function paymentMessage(quotation) {
+        if (quotation.paymentStatus === "PAID") return "Payment confirmed";
+        if (quotation.paymentStatus === "PENDING_COLLECTION") return "Cash payment due in person";
+        if (quotation.paymentMethod === "Online") return "Awaiting Razorpay payment";
+        if (quotation.status === "ACCEPTED") return "Choose how to pay";
+        return "Payment is not due until you accept";
+      }
+
+      function render() {
+        list.innerHTML = quotations.length ? quotations.map(quotation => `<article class="quotation-card">
+          <div class="quotation-card-body">
+            <div class="quotation-card-heading">
+              <div><h3>Quotation from ${escapeHtml(quotation.providerName || "Service Provider")}</h3>
+                <p class="muted">Related booking / request: ${escapeHtml(quotation.bookingId)}</p></div>
+              ${statusBadge(quotation.status)}
+            </div>
+            <div class="table-wrap"><table class="quotation-lines"><thead><tr><th>Work item</th><th>Unit price</th><th>Amount</th></tr></thead>
+              <tbody>${(quotation.items || []).map(item => `<tr><td>${escapeHtml(item.description)}</td><td>${moneyPrecise(item.unitPrice)}</td><td>${moneyPrecise(item.amount)}</td></tr>`).join("")}</tbody>
+            </table></div>
+            <div class="quotation-card-total"><span>Subtotal · ${moneyPrecise(quotation.subtotal)}</span><span>Labour · ${moneyPrecise(quotation.labourCharge || 0)}</span><strong>Grand total · ${moneyPrecise(quotation.grandTotal)}</strong></div>
+            <p class="quotation-payment-note">${escapeHtml(paymentMessage(quotation))}${quotation.paymentMethod ? ` · ${escapeHtml(quotation.paymentMethod)}` : ""}</p>
+            ${quotation.status === "SENT" ? `<div class="quotation-card-actions">
+              <button class="btn btn-primary" type="button" data-response="ACCEPTED" data-id="${escapeHtml(quotation.id)}">Accept quotation</button>
+              <button class="btn btn-outline" type="button" data-response="REJECTED" data-id="${escapeHtml(quotation.id)}">Reject</button>
+            </div>` : ""}
+            ${quotation.status === "ACCEPTED" && quotation.paymentStatus === "UNPAID" && !quotation.paymentMethod
+              ? `<div class="quotation-card-actions">
+                  <button class="btn btn-primary" type="button" data-payment="Online" data-id="${escapeHtml(quotation.id)}">Pay with Razorpay</button>
+                  <button class="btn btn-outline" type="button" data-payment="Cash" data-id="${escapeHtml(quotation.id)}">Cash on Delivery</button>
+                </div>` : ""}
+            ${quotation.status === "ACCEPTED" && quotation.paymentMethod === "Online" && quotation.paymentStatus !== "PAID"
+              ? `<div class="quotation-card-actions"><button class="btn btn-primary" type="button" data-retry-payment="${escapeHtml(quotation.id)}">Pay with Razorpay</button></div>` : ""}
+          </div>
+        </article>`).join("") : '<div class="quotation-empty">No quotations yet. Quotations from your providers will appear here.</div>';
+        refreshIcons();
+      }
+
+      list.addEventListener("click", async event => {
+        const responseButton = event.target.closest("[data-response]");
+        const paymentButton = event.target.closest("[data-payment]");
+        const retryButton = event.target.closest("[data-retry-payment]");
+        const button = responseButton || paymentButton || retryButton;
+        if (!button) return;
+        const quotation = quotations.find(item => item.id === button.dataset.id
+          || item.id === button.dataset.retryPayment);
+        if (!quotation) return;
+        button.disabled = true;
+        try {
+          if (responseButton) {
+            await respondToQuotation(quotation.id, responseButton.dataset.response);
+            toast(responseButton.dataset.response === "ACCEPTED" ? "Quotation accepted." : "Quotation rejected.", "success");
+          } else if (paymentButton?.dataset.payment === "Cash") {
+            await chooseQuotationPayment(quotation, "Cash");
+            toast("Cash on Delivery selected.", "success");
+          } else {
+            if (paymentButton) await chooseQuotationPayment(quotation, "Online");
+            const result = await payQuotationOnline({
+              ...quotation,
+              paymentMethod: "Online"
+            });
+            toast(result.status === "PAID" ? "Quotation payment verified." : "Payment could not be verified.", result.status === "PAID" ? "success" : "error");
+          }
+        } catch (error) {
+          console.error("Could not update or pay quotation:", error);
+          toast(error.message || "Quotation action could not be completed.", "error");
+          button.disabled = false;
+        }
+      });
+
+      watchCustomerQuotations(session.uid, rows => {
+        quotations = rows;
+        render();
+      }, error => {
+        console.error("Could not load customer quotations:", error);
+        list.innerHTML = '<div class="quotation-empty">Quotations could not be loaded. Confirm your sign-in and Firestore rules, then refresh.</div>';
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Provider verification | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a class="active" href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar">
+        <button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button>
+        <strong>Provider verification</strong>
+        <button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button>
+      </header>
+      <section class="dashboard-content verification-page">
+        <div class="verification-heading">
+          <div>
+            <h1>Get verified on SkillConnect</h1>
+            <p class="muted">Share your details and show your skills in the way that best represents your work.</p>
+          </div>
+          <span class="badge badge-warning" id="verificationStatus">NOT SUBMITTED</span>
+        </div>
+        <p class="verification-notice" id="applicationNotice" role="status" aria-live="polite"></p>
+        <form id="verificationForm" novalidate>
+          <div class="verification-steps" aria-label="Verification steps">
+            <div class="verification-step active" data-step-label="1"><span>1</span><strong>Details</strong></div>
+            <div class="verification-step" data-step-label="2"><span>2</span><strong>Identity</strong></div>
+            <div class="verification-step" data-step-label="3"><span>3</span><strong>Skills</strong></div>
+            <div class="verification-step" data-step-label="4"><span>4</span><strong>Review</strong></div>
+          </div>
+
+          <section class="verification-panel card" data-step="1">
+            <div class="card-body">
+              <h2>Personal and business details</h2>
+              <p class="muted">Your account information is filled in where available.</p>
+              <p class="muted">Your details are saved securely for review. Small supporting files are stored with your application; do not enter identity document numbers.</p>
+              <div class="form-grid">
+                <div class="field"><label for="fullName">Full name <span class="required-label">Required</span></label><input id="fullName" name="fullName" autocomplete="name" maxlength="120" required></div>
+                <div class="field"><label for="email">Email address <span class="required-label">Required</span></label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+                <div class="field"><label for="mobile">Mobile number <span class="required-label">Required</span></label><input id="mobile" name="mobile" type="tel" autocomplete="tel" maxlength="30" required></div>
+                <div class="field"><label for="businessName">Business name <span class="optional-label">Optional</span></label><input id="businessName" name="businessName" maxlength="120"></div>
+                <div class="field full"><label for="address">Complete address <span class="required-label">Required</span></label><textarea id="address" name="address" autocomplete="street-address" maxlength="300" required></textarea></div>
+                <div class="field"><label for="city">City / location <span class="required-label">Required</span></label><input id="city" name="city" autocomplete="address-level2" maxlength="100" required></div>
+                <div class="field"><label for="category">Professional category <span class="required-label">Required</span></label><select id="category" name="category" required><option value="">Select a category</option></select></div>
+                <div class="field full"><label for="professionalSkills">Professional skills <span class="optional-label">Optional</span></label><textarea id="professionalSkills" name="skills" maxlength="1200"></textarea></div>
+                <div class="field"><label for="yearsExperience">Years of experience <span class="required-label">Required</span></label><input id="yearsExperience" name="yearsExperience" type="number" min="0" max="80" step="1" required></div>
+                <div class="field full"><label for="businessDescription">Business description <span class="required-label">Required</span></label><textarea id="businessDescription" name="businessDescription" maxlength="1200" required></textarea></div>
+                <div class="field full"><label for="profileFile">Profile photograph <span class="optional-label">Optional · JPG or PNG</span></label><input id="profileFile" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png"><p class="upload-guidance">Profile and project photos are resized and compressed before saving. Firestore allows a limited amount of file data per request.</p><div class="file-preview" id="profilePreview"></div></div>
+              </div>
+              <div class="verification-actions"><span></span><button class="btn btn-primary" type="button" data-next>Continue to identity <i data-lucide="arrow-right"></i></button></div>
+            </div>
+          </section>
+
+          <section class="verification-panel card" data-step="2" hidden>
+            <div class="card-body">
+              <h2>Identity verification</h2>
+              <p class="muted">Provide the document type and expiry date, if applicable. Do not enter identity document numbers.</p>
+              <div class="form-grid">
+                <div class="field"><label for="documentType">Identity document type <span class="required-label">Required</span></label><select id="documentType" name="documentType" required><option value="">Choose document</option><option>National identity card</option><option>Passport</option><option>Driver's licence</option><option>Other government-issued ID</option></select></div>
+                <div class="field"><label for="expiryDate">Expiry date <span class="optional-label">If applicable</span></label><input id="expiryDate" name="expiryDate" type="date"></div>
+                <div class="field full">
+                  <label for="identityFile">Identity document <span class="required-label">Required · JPG, PNG or PDF</span></label>
+                  <p class="upload-guidance">Identity documents are stored unchanged. If a document is too large for Firestore, it stays selected and the form explains how to reduce its size safely.</p>
+                  <input id="identityFile" type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+                  <div class="file-preview" id="identityPreview"></div>
+                </div>
+              </div>
+              <div class="verification-actions"><button class="btn btn-outline" type="button" data-back>Back</button><button class="btn btn-primary" type="button" data-next>Continue to skill verification <i data-lucide="arrow-right"></i></button></div>
+            </div>
+          </section>
+
+          <section class="verification-panel card" data-step="3" hidden>
+            <div class="card-body">
+              <h2>Show your skills</h2>
+              <p class="muted">Choose one or more options. Professional certificates are not required when you verify through experience or a portfolio.</p>
+              <div class="category-suggestions" id="categorySuggestions" aria-live="polite"></div>
+              <fieldset class="field">
+                <legend>Verification methods <span class="required-label">Choose one or more</span></legend>
+                <div class="method-options">
+                  <label class="method-choice"><input type="checkbox" name="method" value="certificate"><span><strong>Certificates and licences</strong><small>Professional, education, training certificates or licences</small></span></label>
+                  <label class="method-choice"><input type="checkbox" name="method" value="experience"><span><strong>Practical experience</strong><small>Describe previous work and optionally add customer references</small></span></label>
+                  <label class="method-choice"><input type="checkbox" name="method" value="portfolio"><span><strong>Portfolio</strong><small>Describe projects and optionally add public work-sample links</small></span></label>
+                </div>
+              </fieldset>
+              <div id="certificateSection" class="evidence-section" hidden>
+                <div class="evidence-heading"><div><h3>Certificates and licences</h3><p class="muted">Add certificate details and a small JPG, PNG or PDF. Certificates are optional unless you select this evidence method.</p></div><button class="btn btn-outline btn-sm" type="button" id="addCertificate">Add certificate</button></div>
+                <div id="certificateList"></div>
+              </div>
+              <div id="experienceSection" class="evidence-section" hidden>
+                <h3>Practical experience</h3>
+                <div class="form-grid">
+                  <div class="field"><label for="skillExperienceYears">Years of practical experience <span class="required-label">Required</span></label><input id="skillExperienceYears" type="number" min="0" max="80" step="1"></div>
+                  <div class="field full"><label for="previousWork">Previous work description <span class="required-label">Required</span></label><textarea id="previousWork" maxlength="1200"></textarea></div>
+                  <div class="field full"><label for="references">Previous customer references <span class="optional-label">Optional</span></label><textarea id="references" maxlength="1000" placeholder="Names and contact details, with their permission"></textarea></div>
+                  <label class="declaration field full"><input id="referencesPublic" type="checkbox"><span>I have permission to publish these references on my public provider profile. References are private unless I check this box.</span></label>
+                  <div class="field full"><div class="evidence-heading"><div><label>Previous work photographs <span class="optional-label">Optional · JPG or PNG</span></label><p class="muted">Each selected photo is stored in this Firestore application.</p></div><button class="btn btn-outline btn-sm" type="button" id="addExperiencePhoto">Add photograph</button></div><div id="experiencePhotoList"></div></div>
+                </div>
+              </div>
+              <div id="portfolioSection" class="evidence-section" hidden>
+                <div class="evidence-heading"><div><h3>Project portfolio</h3><p class="muted">Add project descriptions, optional public work-sample links, and a small JPG or PNG image.</p></div><button class="btn btn-outline btn-sm" type="button" id="addPortfolio">Add project</button></div>
+                <div id="portfolioList"></div>
+              </div>
+              <div class="verification-actions"><button class="btn btn-outline" type="button" data-back>Back</button><button class="btn btn-primary" type="button" data-next>Review application <i data-lucide="arrow-right"></i></button></div>
+            </div>
+          </section>
+
+          <section class="verification-panel card" data-step="4" hidden>
+            <div class="card-body">
+              <h2>Review and submit</h2>
+              <p class="muted">Check your information before sending it to the SkillConnect verification team.</p>
+              <div id="applicationSummary" class="application-summary"></div>
+              <section class="upload-size-summary" aria-labelledby="uploadSizeHeading">
+                <h3 id="uploadSizeHeading">File size check</h3>
+                <p class="muted">The form measures the actual Base64 data and the complete serialized request. Photos are compressed automatically; identity files are not changed.</p>
+                <div id="uploadSizeSummary" aria-live="polite">No files selected.</div>
+              </section>
+              <div class="review-edit-actions">
+                <button class="btn btn-outline btn-sm" type="button" data-edit-step="1">Edit details</button>
+                <button class="btn btn-outline btn-sm" type="button" data-edit-step="2">Edit identity</button>
+                <button class="btn btn-outline btn-sm" type="button" data-edit-step="3">Edit skill evidence</button>
+              </div>
+              <label class="declaration"><input id="declaration" type="checkbox" required><span>I confirm that the information and uploaded files provided are accurate, and I consent to SkillConnect reviewing this Firestore application for provider verification.</span></label>
+              <p class="muted" id="submissionProgress" role="status" aria-live="polite" hidden>Preparing uploads and saving your application…</p>
+              <div class="verification-actions"><button class="btn btn-outline" type="button" data-back>Back</button><button class="btn btn-primary" id="submitVerification" type="submit" disabled>Submit for verification</button></div>
+            </div>
+          </section>
+        </form>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../js/provider-verification.js"></script>
+</body>
+</html>

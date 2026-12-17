@@ -1,0 +1,210 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Complaint Management | SkillConnect</title>
+
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+
+  <script src="../js/admin-page-errors.js"></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    .complaint-toolbar {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+    .complaint-toolbar input,
+    .complaint-toolbar select {
+      padding: 11px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      min-width: 180px;
+    }
+    .complaint-details {
+      min-width: 220px;
+      max-width: 360px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .response-cell {
+      min-width: 180px;
+      max-width: 260px;
+    }
+    .complaint-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .complaint-dialog {
+      width: min(520px, 94%);
+      border: 0;
+      border-radius: 12px;
+      padding: 24px;
+    }
+    .complaint-dialog::backdrop {
+      background: #0008;
+    }
+    .complaint-dialog textarea {
+      width: 100%;
+      min-height: 120px;
+      margin: 12px 0;
+      padding: 12px;
+    }
+    .complaint-dialog select {
+      width: 100%;
+      padding: 10px;
+      margin-top: 8px;
+    }
+    .complaint-message {
+      margin: 12px 0;
+    }
+    .complaint-message.error {
+      color: #dc2626;
+    }
+  </style>
+</head>
+
+<body>
+<div class="dashboard-shell">
+
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">SkillConnect</a>
+
+    <nav class="sidebar-nav">
+      <a href="dashboard.html">Overview</a>
+      <a href="users.html">Users</a>
+      <a href="providers.html">Providers</a>
+      <a href="verification.html">Verification</a>
+      <a href="bookings.html">Bookings</a>
+      <a href="transactions.html">Transactions</a>
+      <a href="commissions.html">Commissions</a>
+      <a href="subscriptions.html">Subscriptions</a>
+      <a href="featured-listings.html">Featured Listings</a>
+      <a href="payouts.html">Payouts</a>
+      <a class="active" href="complaints.html">Complaints</a>
+      <a href="reports.html">Reports</a>
+    </nav>
+  </aside>
+
+  <main class="dashboard-main">
+
+    <header class="topbar">
+      <button class="icon-button" data-menu aria-label="Menu">☰</button>
+      <strong>Complaint Management</strong>
+      <button class="icon-button" data-signout>Sign out</button>
+    </header>
+
+    <section class="dashboard-content">
+
+      <h1>Customer Complaints</h1>
+      <p class="muted">Manage customer and provider complaints using Firebase.</p>
+
+      <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:15px;margin:20px 0">
+
+        <article class="card">
+          <div class="card-body">
+            <p>Total Complaints</p>
+            <h2 id="totalCount">0</h2>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-body">
+            <p>Pending</p>
+            <h2 id="pendingCount">0</h2>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-body">
+            <p>In Progress</p>
+            <h2 id="progressCount">0</h2>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-body">
+            <p>Resolved</p>
+            <h2 id="resolvedCount">0</h2>
+          </div>
+        </article>
+
+      </div>
+
+      <div class="complaint-toolbar">
+        <input
+          type="search"
+          id="searchComplaint"
+          placeholder="Search complaint or user ID"
+        >
+
+        <select id="statusFilter">
+          <option value="">All Status</option>
+          <option value="PENDING">Pending</option>
+          <option value="IN_PROGRESS">In Progress</option>
+          <option value="RESOLVED">Resolved</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+      </div>
+
+      <p id="complaintMessage" class="complaint-message" role="status">
+        Loading complaints from Firebase...
+      </p>
+
+      <article class="card table-wrap">
+        <div class="card-body" id="complaintTable">
+          Loading...
+        </div>
+      </article>
+
+    </section>
+  </main>
+</div>
+
+<dialog id="responseDialog" class="complaint-dialog">
+  <h2>Update Complaint</h2>
+
+  <form id="responseForm">
+    <input type="hidden" id="selectedComplaintId">
+
+    <label for="complaintStatus">Complaint Status</label>
+    <select id="complaintStatus" required>
+      <option value="PENDING">Pending</option>
+      <option value="IN_PROGRESS">In Progress</option>
+      <option value="RESOLVED">Resolved</option>
+      <option value="REJECTED">Rejected</option>
+    </select>
+
+    <label for="adminResponse">Admin Response</label>
+    <textarea
+      id="adminResponse"
+      maxlength="1200"
+      placeholder="Write your response to the customer..."
+    ></textarea>
+
+    <p id="responseError" class="complaint-message error"></p>
+
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button type="button" class="btn btn-outline" id="closeDialog">
+        Cancel
+      </button>
+
+      <button type="submit" class="btn btn-primary" id="saveResponse">
+        Save Update
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="../js/admin-complaints.js"></script>
+
+</body>
+</html>

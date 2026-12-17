@@ -1,0 +1,53 @@
+.quotation-page { width:min(1120px,100%); margin:0 auto; }
+.quotation-section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.quotation-section-heading h1 { margin:0 0 6px; color:var(--navy); }
+.quotation-section-heading p { margin:0; }
+.quotation-composer { margin-bottom:24px; }
+.quotation-composer h2,.quotation-list-heading h2 { margin:0 0 6px; color:var(--navy); }
+.quotation-composer > .card-body > .muted { margin:0 0 18px; }
+.quotation-booking-select { max-width:620px; }
+.quotation-labour-charge { max-width:320px; margin-left:auto; }
+.quotation-items { display:grid; gap:12px; margin:16px 0; }
+.quotation-item-row { display:grid; grid-template-columns:minmax(180px,2fr) minmax(120px,.8fr) minmax(120px,.8fr) auto; align-items:end; gap:10px; padding:14px; border:1px solid var(--border); border-radius:12px; background:#FCFDFE; }
+.quotation-item-row .field { min-width:0; }
+.quotation-item-row label { display:block; margin-bottom:6px; color:var(--muted); font-size:12px; font-weight:750; }
+.quotation-item-row .input { width:100%; min-width:0; }
+.quotation-item-amount { min-height:42px; display:flex; align-items:center; font-weight:800; color:var(--navy); }
+.quotation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.quotation-totals { display:grid; justify-content:end; gap:6px; margin:18px 0; padding:14px 0; border-top:1px solid var(--border); text-align:right; }
+.quotation-totals div { display:flex; justify-content:space-between; gap:24px; min-width:240px; }
+.quotation-totals strong { color:var(--navy); }
+.quotation-notice { margin:12px 0; padding:11px 14px; border-radius:9px; background:#EFF6FF; color:#1D4ED8; line-height:1.5; overflow-wrap:anywhere; white-space:pre-line; }
+.quotation-notice[data-type="error"] { background:#FEF2F2; color:#B91C1C; }
+.quotation-list { display:grid; gap:14px; }
+.quotation-card { min-width:0; overflow:hidden; border:1px solid var(--border); border-radius:14px; background:white; box-shadow:var(--shadow-sm); }
+.quotation-card-body { display:grid; gap:14px; padding:18px; }
+.quotation-card-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.quotation-card-heading h3 { margin:0 0 5px; color:var(--navy); overflow-wrap:anywhere; }
+.quotation-card-heading p,.quotation-card-body > p { margin:0; }
+.quotation-lines { width:100%; border-collapse:collapse; }
+.quotation-lines th,.quotation-lines td { padding:9px 7px; border-bottom:1px solid var(--border); text-align:left; }
+.quotation-lines th:last-child,.quotation-lines td:not(:first-child) { text-align:right; white-space:nowrap; }
+.quotation-card-total { display:grid; justify-content:end; gap:5px; text-align:right; }
+.quotation-card-total strong { color:var(--navy); font-size:18px; }
+.quotation-card-actions { display:flex; flex-wrap:wrap; gap:9px; padding-top:2px; }
+.quotation-payment-note { margin:0; padding:11px 13px; border-radius:9px; background:#F8FAFC; color:var(--muted); line-height:1.5; }
+.notification-row { padding:16px; border-bottom:1px solid var(--border); }
+.notification-row.unread { background:#F7FAFF; }
+.notification-row p { margin:5px 0; }
+.quote-status { flex:none; }
+.quotation-empty { padding:28px 18px; border:1px dashed var(--border); border-radius:12px; color:var(--muted); text-align:center; }
+.quotation-detail-link { color:var(--royal); font-weight:750; }
+
+@media (max-width:720px) {
+  .quotation-section-heading { flex-direction:column; align-items:stretch; }
+  .quotation-section-heading > .btn { align-self:flex-start; }
+  .quotation-item-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .quotation-item-row .field:first-child { grid-column:1/-1; }
+  .quotation-item-row .quotation-remove-item { grid-column:1/-1; justify-self:end; }
+  .quotation-card-body { padding:14px; }
+  .quotation-card-heading { flex-direction:column; }
+  .quotation-lines th,.quotation-lines td { padding:8px 4px; font-size:13px; }
+  .quotation-totals { justify-content:stretch; }
+  .quotation-totals div { min-width:0; }
+}

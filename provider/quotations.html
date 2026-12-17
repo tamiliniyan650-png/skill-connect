@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>My Quotations | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/quotation.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a class="active" href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="availability.html"><i data-lucide="clock"></i><span>Availability</span></a>
+        <a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a href="subscription.html"><i data-lucide="crown"></i><span>Subscription</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button><strong>My Quotations</strong><button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content quotation-page">
+        <div class="quotation-section-heading">
+          <div><h1>My Quotations</h1><p class="muted">Prepare itemized estimates for an existing booking or customer request. Items remain editable until you send.</p></div>
+        </div>
+        <article class="card quotation-composer">
+          <div class="card-body">
+            <h2>Create a quotation</h2>
+            <p class="muted">Describe the requested work directly. Sending a quotation does not create another booking.</p>
+            <form id="quotationForm">
+              <div class="field quotation-booking-select">
+                <label for="quotationBooking">Related booking / request</label>
+                <select class="input" id="quotationBooking" required>
+                  <option value="">Choose an active booking</option>
+                </select>
+              </div>
+              <p class="quotation-notice" id="bookingInfo" hidden></p>
+              <div class="quotation-section-heading" style="margin:22px 0 8px">
+                <div><h3>Work items</h3><p class="muted">Enter a description and unit price for each item.</p></div>
+                <button class="btn btn-outline btn-sm" id="addItemButton" type="button">+ Add item</button>
+              </div>
+              <div class="quotation-items" id="quotationItems"></div>
+              <div class="field quotation-labour-charge">
+                <label for="labourCharge">Labour charge (₹)</label>
+                <input class="input" id="labourCharge" type="number" min="0" max="10000000" step="0.01" value="0" required>
+              </div>
+              <div class="quotation-totals" aria-live="polite">
+                <div><span>Subtotal</span><strong id="quotationSubtotal">₹0.00</strong></div>
+                <div><span>Labour charge</span><strong id="quotationLabourCharge">₹0.00</strong></div>
+                <div><span>Grand total</span><strong id="quotationTotal">₹0.00</strong></div>
+              </div>
+              <p class="quotation-notice" id="quotationNotice" role="status" aria-live="polite" hidden></p>
+              <div class="quotation-actions">
+                <button class="btn btn-primary" id="sendQuotationButton" type="submit">Send quotation</button>
+                <span class="muted">Customers can accept or reject a sent quotation.</span>
+              </div>
+            </form>
+          </div>
+        </article>
+        <section aria-labelledby="sentQuotationsHeading">
+          <div class="quotation-list-heading"><h2 id="sentQuotationsHeading">Sent quotations</h2></div>
+          <div class="quotation-list" id="quotationList"><div class="quotation-empty">Loading quotations…</div></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { formatTimeRange, initShell, refreshIcons, statusBadge } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import { watchProviderBookings } from "../js/booking.js";
+    import { sendQuotation, watchProviderQuotations } from "../js/quotations.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session) {
+      initShell("Service Provider");
+      const bookingSelect = document.getElementById("quotationBooking");
+      const bookingInfo = document.getElementById("bookingInfo");
+      const itemsContainer = document.getElementById("quotationItems");
+      const list = document.getElementById("quotationList");
+      const form = document.getElementById("quotationForm");
+      const notice = document.getElementById("quotationNotice");
+      let bookings = [];
+      let quotations = [];
+      let items = [{ description: "", unitPrice: "" }];
+      let labourCharge = "0";
+      const requestedBookingId = new URLSearchParams(location.search).get("bookingId") || "";
+      let requestedBookingSelected = false;
+
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+      const moneyPrecise = value => new Intl.NumberFormat("en-IN", {
+        style: "currency", currency: "INR", maximumFractionDigits: 2
+      }).format(Number(value) || 0);
+      const activeStatuses = ["PENDING", "ACCEPTED", "CONFIRMED", "IN_PROGRESS"];
+
+      function renderBookings() {
+        const selected = bookingSelect.value;
+        const available = bookings.filter(booking => activeStatuses.includes(booking.status)
+          && (booking.bookingType !== "DIRECT"
+            || (booking.status === "ACCEPTED" && !booking.acceptedQuotationId)));
+        bookingSelect.innerHTML = `<option value="">Choose an active booking</option>${available.map(booking =>
+          `<option value="${escapeHtml(booking.id)}">${escapeHtml(booking.id)} · ${escapeHtml(booking.customerName)} · ${escapeHtml(booking.bookingType === "DIRECT" ? "Visit request" : booking.service || "Booking")}</option>`
+        ).join("")}`;
+        if (available.some(booking => booking.id === selected)) bookingSelect.value = selected;
+        if (!requestedBookingSelected && requestedBookingId
+          && available.some(booking => booking.id === requestedBookingId)) {
+          bookingSelect.value = requestedBookingId;
+          requestedBookingSelected = true;
+        }
+        const booking = available.find(item => item.id === bookingSelect.value);
+        bookingInfo.hidden = !booking;
+        bookingInfo.textContent = booking
+          ? `Customer: ${booking.customerName || "Customer"}\nVisit: ${booking.date || "Date not set"} ${formatTimeRange(booking.time, booking.endTime)}\nAddress: ${booking.address || "Not provided"}\nWork requested: ${booking.requirements || "No details provided"}`
+          : "";
+      }
+
+      function calculateItem(item) {
+        const price = Number(item.unitPrice);
+        return Number.isFinite(price) && price >= 0
+          ? Math.round(price * 100) / 100
+          : 0;
+      }
+
+      function updateTotals() {
+        const subtotal = items.reduce((sum, item) => sum + calculateItem(item), 0);
+        const labour = Number(labourCharge);
+        const validLabour = Number.isFinite(labour) && labour >= 0 ? labour : 0;
+        document.getElementById("quotationSubtotal").textContent = moneyPrecise(subtotal);
+        document.getElementById("quotationLabourCharge").textContent = moneyPrecise(validLabour);
+        document.getElementById("quotationTotal").textContent = moneyPrecise(subtotal + validLabour);
+      }
+
+      function renderItems() {
+        itemsContainer.innerHTML = items.map((item, index) => `<div class="quotation-item-row">
+          <div class="field"><label for="itemDescription${index}">Work description</label>
+            <input class="input" id="itemDescription${index}" data-item-index="${index}" data-item-field="description" maxlength="300" required value="${escapeHtml(item.description)}" placeholder="e.g. Install kitchen tap"></div>
+          <div class="field"><label for="itemPrice${index}">Unit Price (₹)</label>
+            <input class="input" id="itemPrice${index}" data-item-index="${index}" data-item-field="unitPrice" type="number" min="0" max="10000000" step="0.01" required value="${escapeHtml(item.unitPrice)}"></div>
+          <div class="field"><label>Amount (₹)</label><output class="quotation-item-amount">${moneyPrecise(calculateItem(item))}</output></div>
+          <button class="btn btn-outline btn-sm quotation-remove-item" type="button" data-remove-item="${index}" aria-label="Remove item ${index + 1}" ${items.length === 1 ? "disabled" : ""}>Remove</button>
+        </div>`).join("");
+        updateTotals();
+        document.getElementById("addItemButton").disabled = items.length >= 20;
+        refreshIcons();
+      }
+
+      function renderQuotations() {
+        list.innerHTML = quotations.length ? quotations.map(quotation => `<article class="quotation-card">
+          <div class="quotation-card-body">
+            <div class="quotation-card-heading">
+              <div><h3>${escapeHtml(quotation.customerName || "Customer")}</h3>
+                <p class="muted">Booking / request <a class="quotation-detail-link" href="appointments.html">${escapeHtml(quotation.bookingId)}</a></p></div>
+              ${statusBadge(quotation.status)}
+            </div>
+            <div class="table-wrap"><table class="quotation-lines"><thead><tr><th>Work item</th><th>Unit price</th><th>Amount</th></tr></thead>
+              <tbody>${(quotation.items || []).map(item => `<tr><td>${escapeHtml(item.description)}</td><td>${moneyPrecise(item.unitPrice)}</td><td>${moneyPrecise(item.amount)}</td></tr>`).join("")}</tbody>
+            </table></div>
+            <div class="quotation-card-total"><span>Subtotal · ${moneyPrecise(quotation.subtotal)}</span><span>Labour · ${moneyPrecise(quotation.labourCharge || 0)}</span><strong>Total · ${moneyPrecise(quotation.grandTotal)}</strong></div>
+            <p class="quotation-payment-note">Payment: ${escapeHtml(quotation.paymentStatus === "PAID" ? "Confirmed" : quotation.paymentStatus === "PENDING_COLLECTION" ? "Cash payment due" : quotation.status === "ACCEPTED" ? "Awaiting payment choice" : "Not due")}${quotation.paymentMethod ? ` · ${escapeHtml(quotation.paymentMethod)}` : ""}</p>
+          </div>
+        </article>`).join("") : '<div class="quotation-empty">No quotations yet. Choose an active booking above to prepare your first itemized estimate.</div>';
+        refreshIcons();
+      }
+
+      bookingSelect.addEventListener("change", renderBookings);
+      document.getElementById("labourCharge").addEventListener("input", event => {
+        labourCharge = event.target.value;
+        updateTotals();
+      });
+      itemsContainer.addEventListener("input", event => {
+        const input = event.target.closest("[data-item-index]");
+        if (!input) return;
+        items[Number(input.dataset.itemIndex)][input.dataset.itemField] = input.value;
+        input.closest(".quotation-item-row").querySelector(".quotation-item-amount").textContent =
+          moneyPrecise(calculateItem(items[Number(input.dataset.itemIndex)]));
+        updateTotals();
+      });
+      itemsContainer.addEventListener("click", event => {
+        const button = event.target.closest("[data-remove-item]");
+        if (!button || items.length <= 1) return;
+        items.splice(Number(button.dataset.removeItem), 1);
+        renderItems();
+      });
+      document.getElementById("addItemButton").addEventListener("click", () => {
+        if (items.length >= 20) return;
+        items.push({ description: "", unitPrice: "" });
+        renderItems();
+        itemsContainer.querySelector(`[data-item-index="${items.length - 1}"][data-item-field="description"]`)?.focus();
+      });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        notice.hidden = true;
+        const booking = bookings.find(item => item.id === bookingSelect.value);
+        if (!booking) {
+          notice.textContent = "Choose an active booking before sending a quotation.";
+          notice.dataset.type = "error";
+          notice.hidden = false;
+          return;
+        }
+        const button = document.getElementById("sendQuotationButton");
+        button.disabled = true;
+        try {
+          await sendQuotation(booking, items, labourCharge);
+          notice.textContent = "Quotation sent. The customer has been notified.";
+          notice.dataset.type = "success";
+          notice.hidden = false;
+          items = [{ description: "", unitPrice: "" }];
+          labourCharge = "0";
+          form.reset();
+          renderItems();
+          bookingSelect.focus();
+        } catch (error) {
+          console.error("Could not send quotation:", error);
+          notice.textContent = error.message || "Quotation could not be sent.";
+          notice.dataset.type = "error";
+          notice.hidden = false;
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      watchProviderBookings(session.uid, rows => {
+        bookings = rows;
+        renderBookings();
+      }, error => {
+        console.error("Could not load quotation requests:", error);
+        bookingInfo.textContent = "Bookings could not be loaded. Confirm your sign-in and Firestore rules.";
+        bookingInfo.dataset.type = "error";
+        bookingInfo.hidden = false;
+      });
+      watchProviderQuotations(session.uid, rows => {
+        quotations = rows;
+        renderQuotations();
+      }, error => {
+        console.error("Could not load provider quotations:", error);
+        list.innerHTML = '<div class="quotation-empty">Quotations could not be loaded. Confirm your sign-in and Firestore rules, then refresh.</div>';
+      });
+      if (requestedBookingId) bookingSelect.value = requestedBookingId;
+      renderItems();
+      renderQuotations();
+    }
+  </script>
+</body>
+</html>

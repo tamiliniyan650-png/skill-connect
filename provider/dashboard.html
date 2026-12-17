@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Provider Dashboard | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a class="active" href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="availability.html"><i data-lucide="clock"></i><span>Availability</span></a>
+        <a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a href="subscription.html"><i data-lucide="crown"></i><span>Subscription</span></a>
+        <a href="featured-listings.html"><i data-lucide="sparkles"></i><span>Featured Listing</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button><strong>Provider dashboard</strong><button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content">
+        <h1 style="margin-top:0">Business overview</h1>
+        <article class="card verification-dashboard-card">
+          <div class="card-body">
+            <div class="verification-dashboard-heading"><div><h2 id="providerVerificationTitle">Verification status</h2><p id="providerVerificationMessage" class="muted" role="status" aria-live="polite">Checking your verification status…</p></div><span class="badge badge-warning" id="providerVerificationBadge">LOADING</span></div>
+            <p class="verification-dashboard-remarks" id="providerVerificationRemarks" hidden></p>
+            <a class="btn btn-primary" id="verificationAction" href="verification.html">Complete verification</a>
+          </div>
+        </article>
+        <div class="stat-grid" id="stats"></div>
+        <article class="card quotation-dashboard-card">
+          <div class="card-body">
+            <div><h2>My Quotations</h2><p class="muted">Create itemized estimates for active bookings and respond to customer decisions.</p></div>
+            <a class="btn btn-primary" href="quotations.html">Manage quotations</a>
+          </div>
+        </article>
+        <section class="card provider-gallery-manager" id="providerGallery" aria-labelledby="providerGalleryHeading">
+          <div class="card-body">
+            <div class="gallery-section-heading">
+              <div><h2 id="providerGalleryHeading">My Project Gallery</h2><p class="muted">Share completed work with customers. Each photo is compressed before it is saved to Firestore.</p></div>
+              <button class="btn btn-primary" id="addProjectButton" type="button">+ Add New Project</button>
+            </div>
+            <p class="gallery-notice" id="galleryNotice" role="status" aria-live="polite" hidden></p>
+            <div class="provider-project-grid" id="providerGalleryGrid"><div class="gallery-empty"><span>Loading your projects…</span></div></div>
+          </div>
+        </section>
+        <article class="card" style="margin-top:24px"><div class="card-body"><h3>Monthly earnings</h3><div style="height:260px"><canvas id="earningsChart"></canvas></div></div></article>
+      </section>
+    </main>
+  </div>
+  <dialog class="project-dialog" id="projectDialog" aria-labelledby="projectDialogTitle">
+    <div class="project-dialog-heading"><h2 id="projectDialogTitle">Add a new project</h2><button class="icon-button" id="closeProjectDialog" type="button" aria-label="Close project form"><i data-lucide="x"></i></button></div>
+    <form id="projectForm" class="form-grid">
+      <div class="field full"><label for="projectTitle">Project title</label><input id="projectTitle" name="title" maxlength="120" required></div>
+      <div class="field full"><label for="projectDescription">Project description</label><textarea id="projectDescription" name="description" maxlength="1200"></textarea></div>
+      <div class="field"><label for="projectCategory">Project category</label><select id="projectCategory" name="category" required>
+        <option value="">Select a category</option><option>Electrical</option><option>Plumbing</option><option>Carpentry</option><option>Cleaning</option><option>Tutoring</option><option>Beauty</option><option>Photography</option><option>Automotive</option><option>Home improvement</option><option>Other</option>
+      </select></div>
+      <div class="field"><label for="projectCompletedAt">Completion date</label><input id="projectCompletedAt" name="completedAt" type="date" required></div>
+      <div class="field full"><label for="projectImage">Project photograph</label><input id="projectImage" name="image" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="projectImageInfo projectImageError"><p class="muted gallery-upload-guidance">JPG, PNG, or WebP; maximum source size 25 MiB. The saved JPEG is limited to 200 KiB and each complete project document is preflighted below 850 KiB.</p><img id="projectImagePreview" class="project-image-preview" alt="Selected project preview" hidden><p id="projectImageInfo" class="muted" aria-live="polite"></p><p id="projectImageError" class="file-preparation-error" role="alert"></p><button class="btn btn-outline btn-sm" id="replaceProjectImageButton" type="button">Clear selected replacement</button></div>
+      <label class="declaration field full"><input id="projectVisibility" name="visibility" type="checkbox" checked><span>Show this project publicly to customers on my approved profile.</span></label>
+      <div class="project-form-actions"><button class="btn btn-outline" id="cancelProjectButton" type="button">Cancel</button><button class="btn btn-primary" id="saveProjectButton" type="submit">Publish project</button></div>
+    </form>
+  </dialog>
+  <script type="module">
+    import { initShell, money, refreshIcons } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import { getProvider, getVerificationRequest } from "../js/providers.js";
+    import { auth, db } from "../js/firebase-config.js";
+    import { drawChart } from "../js/analytics.js";
+    import { watchProviderBookings } from "../js/booking.js";
+    import { collection, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session) {
+      initShell("Service Provider");
+      try {
+        const user = auth.currentUser || await new Promise((resolve, reject) => {
+          let unsubscribe = () => {};
+          unsubscribe = onAuthStateChanged(auth, currentUser => {
+            unsubscribe();
+            if (currentUser) resolve(currentUser);
+            else reject(new Error("Please sign in again to view your provider dashboard."));
+          }, reject);
+        });
+        if (user.uid !== session.uid) throw new Error("The signed-in account does not match this provider profile.");
+        const [provider, verification] = await Promise.all([
+          getProvider(session.uid),
+          getVerificationRequest(session.uid)
+        ]);
+        if (!provider) throw new Error("Provider profile could not be found.");
+        const verified = provider.approvalStatus === "approved" && verification?.verificationStatus === "verified";
+        const status = verified ? "verified" : verification?.verificationStatus || "not_submitted";
+        const labels = {
+          not_submitted: "NOT SUBMITTED",
+          pending: "PENDING REVIEW",
+          under_review: "UNDER REVIEW",
+          verified: "VERIFIED",
+          rejected: "REJECTED",
+          resubmission_required: "RESUBMISSION REQUIRED"
+        };
+        const badge = document.getElementById("providerVerificationBadge");
+        badge.textContent = labels[status] || "NOT SUBMITTED";
+        badge.className = `badge ${status === "verified" ? "badge-success" : ["rejected", "resubmission_required"].includes(status) ? "badge-danger" : "badge-warning"}`;
+        document.getElementById("providerVerificationTitle").textContent = verified ? "Verified provider" : "Verification status";
+        document.getElementById("providerVerificationMessage").textContent = verified
+          ? "Your SkillConnect provider account is verified and your verification badge is active."
+          : status === "resubmission_required"
+            ? "An administrator requested changes. Update the relevant information and resubmit your application."
+            : status === "rejected"
+                ? "Your verification application was rejected. Review the administrator remarks, update your application and resubmit."
+              : status === "pending" || status === "under_review"
+                ? "Your verification application is being reviewed. Your profile is not displayed as verified."
+                : "Complete provider verification to receive a verified badge and access provider features.";
+        const remarks = document.getElementById("providerVerificationRemarks");
+        if (["resubmission_required", "rejected"].includes(status) && verification?.adminRemarks) {
+          remarks.textContent = `Administrator remarks: ${verification.adminRemarks}`;
+          remarks.hidden = false;
+        }
+        if (verified) document.getElementById("verificationAction").hidden = true;
+        else document.getElementById("verificationAction").textContent = status === "resubmission_required" || status === "rejected" ? "Update and resubmit" : status === "pending" || status === "under_review" ? "View verification" : "Complete verification";
+      } catch (error) {
+        console.error("Could not load provider verification status:", error);
+        document.getElementById("providerVerificationMessage").textContent = "Verification status could not be loaded. Please try again.";
+      }
+      let bookings = [];
+      let commissions = [];
+      const renderStats = () => {
+        const stats = [["Total bookings", bookings.length, "calendar"],
+          ["Pending", bookings.filter(item => item.status === "PENDING").length, "clock"],
+          ["Completed", bookings.filter(item => item.status === "COMPLETED").length, "circle-check"],
+          ["Earnings", money(commissions.reduce((total, item) => total + Number(item.providerAmount || 0), 0)), "wallet"]];
+        document.getElementById("stats").innerHTML = stats.map(item => `<article class="card stat-card"><div class="stat-card-head"><span class="muted">${item[0]}</span><span class="stat-icon"><i data-lucide="${item[2]}"></i></span></div><div class="stat-value">${item[1]}</div></article>`).join("");
+        const now = new Date();
+        const periods = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
+        const labels = periods.map(date => date.toLocaleString(undefined, { month: "short" }));
+        const values = periods.map(period => commissions.reduce((total, item) => {
+          const created = item.createdAt?.toDate ? item.createdAt.toDate() : new Date(item.createdAt || 0);
+          return created.getFullYear() === period.getFullYear() && created.getMonth() === period.getMonth()
+            ? total + Number(item.providerAmount || 0) : total;
+        }, 0));
+        drawChart("earningsChart", labels, values, "Earnings");
+        refreshIcons();
+      };
+      watchProviderBookings(session.uid, rows => { bookings = rows; renderStats(); }, error => {
+        console.error("Could not load dashboard bookings:", error);
+        document.getElementById("providerVerificationMessage").textContent = "Bookings could not be loaded from Firestore.";
+      });
+      onSnapshot(query(collection(db, "commissions"), where("providerId", "==", session.uid)), snapshot => {
+        commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+        renderStats();
+      }, error => {
+        console.error("Could not load provider commissions:", error);
+        document.getElementById("providerVerificationMessage").textContent = "Earnings could not be loaded from Firestore.";
+      });
+      refreshIcons();
+    }
+  </script>
+  <script type="module" src="../js/provider-gallery.js"></script>
+</body>
+</html>

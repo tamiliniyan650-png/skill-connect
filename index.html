@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkillConnect | Trusted local professionals</title>
+<link rel="stylesheet" href="css/global.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/responsive.css">
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head><body>
+<header class="site-header"><nav class="container nav">
+  <a class="brand" href="index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</a>
+  <div class="nav-links"><a href="#categories">Categories</a><a href="#providers">Professionals</a><a href="#how">How it works</a><a href="#why">Why us</a></div>
+  <div class="nav-actions"><a class="btn btn-outline" href="login.html">Log in</a><a class="btn btn-primary" href="register.html">Join now</a></div>
+</nav></header>
+<main>
+<section class="hero"><div class="container hero-grid"><div><span class="badge">Trusted local experts</span><h1>Get things done by <span>skilled professionals.</span></h1><p>Discover verified local experts, compare transparent quotations, and book reliable professionals in just a few clicks.</p>
+<form class="search-box" id="heroSearch"><div class="field-wrap"><i data-lucide="search"></i><input id="workSearch" placeholder="What work do you need help with?"></div><div class="field-wrap"><i data-lucide="map-pin"></i><input id="locationSearch" placeholder="Your location"></div><button class="btn btn-primary" type="submit">Search</button></form>
+</div><div class="hero-art"><img class="hero-image" src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=900" alt="Local professional at work"></div></section>
+<section class="section" id="categories"><div class="container"><h2 class="section-title">Popular professional categories</h2><p class="section-subtitle">Explore verified local experts by their area of work.</p><div class="grid grid-4" id="categoryGrid" style="margin-top:24px"></div></div></section>
+<section class="section" id="providers" style="background:white"><div class="container"><div style="display:flex;justify-content:space-between;align-items:end"><div><h2 class="section-title">Featured professionals</h2><p class="section-subtitle">Top-rated experts available near you.</p></div><a class="btn btn-outline" href="customer/explore.html">Explore all</a></div><div class="grid grid-4" id="featuredProviders" style="margin-top:24px"></div></div></section>
+<section class="section" id="how"><div class="container"><h2 class="section-title" style="text-align:center">How SkillConnect works</h2><div class="steps" style="margin-top:28px"><article class="card card-body"><span class="step-number">1</span><h3>Find a professional</h3><p class="muted">Search, filter and compare verified local providers.</p></article><article class="card card-body"><span class="step-number">2</span><h3>Book a convenient slot</h3><p class="muted">Choose a time, share requirements and confirm your visit.</p></article><article class="card card-body"><span class="step-number">3</span><h3>Get it done</h3><p class="muted">Track progress, pay safely and leave an honest review.</p></article></div></div></section>
+<section class="section" id="why" style="background:#EEF5FF"><div class="container hero-grid"><div><h2 class="section-title">Reliable help, without the hassle</h2><p class="muted" style="line-height:1.8">Every approved provider is monitored by our verification process, with clear pricing and real customer reviews.</p><div class="grid" style="grid-template-columns:1fr 1fr"><span class="badge badge-success"><i data-lucide="shield-check"></i> Verified providers</span><span class="badge"><i data-lucide="calendar-check"></i> Easy scheduling</span><span class="badge"><i data-lucide="badge-indian-rupee"></i> Transparent pricing</span><span class="badge"><i data-lucide="headphones"></i> Helpful support</span></div></div><div><img style="border-radius:24px;box-shadow:var(--shadow)" src="https://images.unsplash.com/photo-1521790797524-b2497295b8a0?w=700" alt="Customer and professional"></div></div></section>
+<section class="section"><div class="container"><div class="card" style="padding:34px;text-align:center;background:var(--navy);color:white"><h2 style="font-size:30px;margin:0 0 10px">Grow your local business</h2><p style="color:#CBD5E1">Join thousands of professionals building trust and getting more bookings.</p><a class="btn btn-primary" href="register.html">Become a provider</a></div></div></section>
+</main>
+<div id="chatbot" style="position:fixed;right:20px;bottom:20px;z-index:80">
+  <button id="botToggle" class="icon-button" style="width:56px;height:56px;border:0;background:var(--royal);color:white;border-radius:50%;box-shadow:var(--shadow)" aria-label="Open assistant"><i data-lucide="bot"></i></button>
+  <div id="botWindow" class="card" style="display:none;width:320px;height:420px;position:absolute;right:0;bottom:68px;overflow:hidden">
+    <div style="background:var(--navy);color:white;padding:14px 16px;display:flex;justify-content:space-between"><strong>SkillConnect Assistant</strong><button id="botClose" style="border:0;background:none;color:white">×</button></div>
+    <div id="botMessages" style="height:300px;overflow:auto;padding:14px"></div>
+    <form id="botForm" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--border)"><input id="botInput" class="input" placeholder="Ask about finding a professional..." required><button class="btn btn-primary" type="submit"><i data-lucide="send"></i></button></form>
+  </div>
+</div>
+<footer class="footer"><div class="container"><div class="footer-grid"><div><div class="brand" style="color:white"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</div><p>Connecting trusted local professionals with customers.</p></div><div><h4>Platform</h4><a href="#categories">Categories</a><a href="login.html">Customer login</a><a href="register.html">Join</a></div><div><h4>Support</h4><a href="#">Help center</a><a href="#">Safety</a><a href="#">Contact</a></div><div><h4>Company</h4><a href="#">About</a><a href="#">Careers</a><a href="#">Privacy</a></div></div><div class="footer-bottom">© 2026 SkillConnect. Demo project for educational use.</div></div></footer>
+<script type="module">
+import {seedIfNeeded,refreshIcons} from "./js/app.js"; import {getProviders,providerCard} from "./js/services.js"; import {watchCategories} from "./js/catalog.js";
+seedIfNeeded();
+const icons=["zap","droplets","hammer","sparkles","graduation-cap","camera","wrench","paintbrush","pen-tool","calendar-days","snowflake","heart"];
+const categoryGrid=document.getElementById("categoryGrid");
+categoryGrid.innerHTML='<div class="empty-state" style="grid-column:1/-1">Loading professional categories...</div>';
+watchCategories(categories=>{
+  const active=categories.filter(category=>category.active===true).slice(0,8);
+  const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+  categoryGrid.innerHTML=active.length?active.map((category,index)=>`<a class="card category-card" href="customer/explore.html?category=${encodeURIComponent(category.name)}"><span class="category-icon"><i data-lucide="${icons[index%icons.length]}"></i></span><strong>${esc(category.name)}</strong></a>`).join(""):'<div class="empty-state" style="grid-column:1/-1">Professional categories are being updated.</div>';
+  refreshIcons();
+},error=>{
+  console.error("Could not load professional categories:",error);
+  categoryGrid.innerHTML='<div class="empty-state" style="grid-column:1/-1">Professional categories could not be loaded.</div>';
+});
+const featured=document.getElementById("featuredProviders");
+featured.innerHTML='<div class="empty-state" style="grid-column:1/-1">Loading approved professionals...</div>';
+try {
+  const providers=await getProviders();
+  featured.innerHTML=providers.slice(0,4).map(providerCard).join("")||'<div class="empty-state" style="grid-column:1/-1">No approved professionals yet.</div>';
+} catch(error) {
+  console.error("Could not load approved providers:",error);
+  featured.innerHTML='<div class="empty-state" style="grid-column:1/-1">Professionals could not be loaded. Please try again later.</div>';
+}
+document.getElementById("heroSearch").addEventListener("submit",e=>{e.preventDefault();location.href=`customer/explore.html?query=${encodeURIComponent(document.getElementById("workSearch").value)}&location=${encodeURIComponent(document.getElementById("locationSearch").value)}`});
+refreshIcons();
+</script>
+<script type="module">
+import { chatbotReply } from "./js/chatbot.js";
+import { refreshIcons } from "./js/app.js";
+const toggle=document.getElementById("botToggle"),win=document.getElementById("botWindow"),close=document.getElementById("botClose"),form=document.getElementById("botForm"),input=document.getElementById("botInput"),messages=document.getElementById("botMessages");
+toggle.onclick=()=>{win.style.display=win.style.display==="none"?"block":"none";if(win.style.display==="block"&&!messages.children.length)messages.innerHTML='<div class="message">Hi! How can I help you today?</div>'};
+close.onclick=()=>win.style.display="none";
+form.onsubmit=e=>{e.preventDefault();messages.insertAdjacentHTML("beforeend",`<div class="message mine">${input.value}</div>`);const reply=chatbotReply(input.value);input.value="";setTimeout(()=>{messages.insertAdjacentHTML("beforeend",`<div class="message">${reply}</div>`);messages.scrollTop=messages.scrollHeight},150)};
+refreshIcons();
+</script>
+</body></html>

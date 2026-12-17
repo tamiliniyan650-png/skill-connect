@@ -1,0 +1,18 @@
+:root {
+  --navy: #142D4E;
+  --royal: #2563EB;
+  --teal: #14B8A6;
+  --bg: #F8FAFC;
+  --white: #FFFFFF;
+  --text: #172033;
+  --muted: #64748B;
+  --border: #E2E8F0;
+  --success: #16A34A;
+  --warning: #F59E0B;
+  --danger: #DC2626;
+  --shadow-sm: 0 1px 3px rgba(20,45,78,.08);
+  --shadow: 0 12px 32px rgba(20,45,78,.10);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --font: Inter, Poppins, system-ui, -apple-system, sans-serif;
+}

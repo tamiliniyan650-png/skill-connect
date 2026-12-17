@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Customer Dashboard</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/customer.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body>
+<div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a class="active" href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside>
+<main class="dashboard-main"><header class="topbar"><div style="display:flex;align-items:center;gap:10px"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Customer dashboard</strong></div><div style="display:flex;align-items:center;gap:10px"><a class="icon-button" href="notifications.html"><i data-lucide="bell"></i></a><button class="icon-button" data-signout title="Sign out"><i data-lucide="log-out"></i></button><span class="badge" data-user-name>Customer</span></div></header>
+<section class="dashboard-content"><h1 style="margin-top:0;color:var(--navy)">Good to see you, <span data-user-name>Customer</span></h1><p class="muted">Here is what is happening with your bookings.</p><div class="stat-grid" style="margin-top:24px"><article class="card stat-card"><div class="stat-card-head"><span class="muted">Upcoming</span><span class="stat-icon"><i data-lucide="calendar"></i></span></div><div class="stat-value" id="upcoming">0</div><small class="muted">Active bookings</small></article><article class="card stat-card"><div class="stat-card-head"><span class="muted">Completed</span><span class="stat-icon"><i data-lucide="circle-check"></i></span></div><div class="stat-value" id="completed">0</div><small class="muted">Completed bookings</small></article><article class="card stat-card"><div class="stat-card-head"><span class="muted">Wishlist</span><span class="stat-icon"><i data-lucide="heart"></i></span></div><div class="stat-value" id="wishlist">0</div><small class="muted">Saved providers</small></article><article class="card stat-card"><div class="stat-card-head"><span class="muted">Messages</span><span class="stat-icon"><i data-lucide="message-circle"></i></span></div><div class="stat-value" id="messages">0</div><small class="muted">Conversations</small></article></div>
+<div class="grid" style="grid-template-columns:1fr;margin-top:24px"><article class="card"><div class="card-body"><h3>Recent bookings</h3><div class="table-wrap" id="recentBookings"></div></div></article></div><article class="card" style="margin-top:24px"><div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:16px"><div><h3 style="margin:0 0 5px">My Quotations</h3><p class="muted" style="margin:0">Review estimates, respond to providers, and pay accepted quotations.</p></div><a class="btn btn-primary" href="quotations.html">View quotations</a></div></article><article class="card" style="margin-top:24px"><div class="card-body"><h3>Featured Providers</h3><div id="featuredProviders" class="grid grid-3"><div class="empty-state">Loading featured providers…</div></div></div></article><article class="card" style="margin-top:24px"><div class="card-body"><h3>Recommended for you</h3><div id="recommendations"></div></div></article></section></main></div>
+<script type="module">
+import { initShell, read, statusBadge, money, refreshIcons } from "../js/app.js";
+import { requireAuth } from "../js/guards.js";
+import { recommendations } from "../js/recommendations.js";
+import { listFeaturedProviders, providerImageUrl } from "../js/providers.js";
+import { watchCustomerBookings } from "../js/booking.js";
+const session = requireAuth(["Customer"]);
+if (session) {
+  initShell("Customer");
+  document.getElementById("wishlist").textContent = read("skillconnect_wishlist").length;
+  document.getElementById("messages").textContent = read("skillconnect_conversations").filter(item => item.customerId === session.uid).length;
+  const recent = document.getElementById("recentBookings");
+  watchCustomerBookings(session.uid, bookings => {
+    document.getElementById("upcoming").textContent = bookings.filter(item => ["PENDING", "ACCEPTED", "CONFIRMED", "IN_PROGRESS"].includes(item.status)).length;
+    document.getElementById("completed").textContent = bookings.filter(item => item.status === "COMPLETED").length;
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+    recent.innerHTML = bookings.length
+      ? `<table><thead><tr><th>Work requested</th><th>Date</th><th>Status</th></tr></thead><tbody>${bookings.slice(0, 5).map(item => `<tr><td>${esc(item.requirements || item.service || "Visit request")}</td><td>${esc(item.date)}</td><td>${statusBadge(item.status)}</td></tr>`).join("")}</tbody></table>`
+      : '<div class="empty-state">No bookings yet</div>';
+  }, error => {
+    console.error("Could not load customer dashboard bookings:", error);
+    recent.innerHTML = '<div class="empty-state">Booking details could not be loaded.</div>';
+  });
+  const featuredProvidersEl = document.getElementById("featuredProviders");
+  try {
+    const featuredProviders = await listFeaturedProviders();
+    featuredProvidersEl.innerHTML = featuredProviders.length
+      ? featuredProviders.slice(0, 6).map(provider => `<a class="card" href="provider-details.html?id=${encodeURIComponent(provider.uid)}"><div class="card-body" style="display:flex;gap:12px;align-items:center">
+          <img src="${escapeHtml(providerImageUrl(provider))}" style="width:52px;height:52px;border-radius:12px;object-fit:cover" alt="">
+          <div><strong>${escapeHtml(provider.name || provider.business)}</strong><p class="muted" style="margin:4px 0">${escapeHtml(provider.featuredPackageName)} · ${money(provider.featuredPrice)}</p></div>
+        </div></a>`).join("")
+      : '<div class="empty-state">No featured providers are available right now.</div>';
+  } catch (error) {
+    console.error("Could not load featured providers:", error);
+    featuredProvidersEl.innerHTML = '<div class="empty-state">Featured providers could not be loaded.</div>';
+  }
+  const recommendationsEl = document.getElementById("recommendations");
+  recommendationsEl.innerHTML = '<div class="empty-state">Loading approved professionals...</div>';
+  try {
+    const providers = await recommendations({ location: session.location || "" });
+    const esc = value => String(value || "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+    recommendationsEl.innerHTML = providers.slice(0, 3).map(provider => `<a href="provider-details.html?id=${encodeURIComponent(provider.uid)}" style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)"><img src="${esc(providerImageUrl(provider))}" style="width:44px;height:44px;border-radius:10px;object-fit:cover" alt=""><div><strong>${esc(provider.name)}</strong><br><small class="muted">${esc(provider.category || "Verified provider")} · Request a visit and receive a quotation</small></div></a>`).join("") || '<div class="empty-state">No approved providers available yet.</div>';
+  } catch (error) {
+    console.error("Could not load recommended providers:", error);
+    recommendationsEl.innerHTML = '<div class="empty-state">Recommendations could not be loaded.</div>';
+  }
+  refreshIcons();
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+</script></body></html>

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Provider profile</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a class="active" href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a>
+        <a href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button><strong>Provider profile</strong><button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content" id="profile"></section>
+    </main>
+  </div>
+  <dialog class="gallery-lightbox" id="galleryLightbox" aria-label="Project photograph preview">
+    <button class="icon-button gallery-lightbox-close" id="closeGalleryLightbox" aria-label="Close image preview"><i data-lucide="x"></i></button>
+    <img id="galleryLightboxImage" alt="">
+    <p id="galleryLightboxCaption"></p>
+  </dialog>
+  <script type="module">
+    import { getTimeSlotRange, initShell, read, weekdayForDate, write, toast, refreshIcons } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import { getApprovedProvider, providerImageUrl } from "../js/providers.js";
+    import { listPublicProjects } from "../js/provider-gallery.js";
+    import { createBooking, getAvailableBookingSlots } from "../js/booking.js";
+    import { openConversation } from "../js/chat.js";
+
+    requireAuth(["Customer"]);
+    initShell("Customer");
+    const el = document.getElementById("profile");
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+    const safeProjectImage = value => typeof value === "string"
+      && value.length <= 280000
+      && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+    el.innerHTML = '<div class="empty-state">Loading provider profile...</div>';
+
+    try {
+      const providerId = new URLSearchParams(location.search).get("id");
+      const provider = await getApprovedProvider(providerId);
+      if (!provider) {
+        el.innerHTML = '<div class="empty-state">This provider is unavailable.</div>';
+      } else {
+        let projects = [];
+        let galleryError = "";
+        try {
+          projects = await listPublicProjects(provider.uid);
+        } catch (error) {
+          console.error("Could not load approved provider gallery:", error);
+          galleryError = "Project gallery could not be loaded right now.";
+        }
+
+        const image = esc(providerImageUrl(provider) || "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=600");
+        const years = provider.experience === null
+          ? "Experience not listed"
+          : `${provider.experience} ${provider.experience === 1 ? "year" : "years"} experience`;
+        const portfolio = provider.portfolioProjects.filter(project => project.title || project.description);
+        const portfolioMarkup = portfolio.length
+          ? `<div class="professional-project-list">${portfolio.map(project => `
+              <article class="professional-project">
+                <h4>${esc(project.title)}</h4>
+                <p>${esc(project.description)}</p>
+                ${/^https?:\/\//i.test(project.link || "") ? `<a href="${esc(project.link)}" target="_blank" rel="noopener noreferrer">View public work sample</a>` : ""}
+              </article>`).join("")}</div>`
+          : '<p class="muted">No portfolio descriptions have been added.</p>';
+        const references = provider.customerReferences.length
+          ? `<ul class="public-reference-list">${provider.customerReferences.map(reference => `<li>${esc(reference)}</li>`).join("")}</ul>`
+          : "";
+        const galleryMarkup = galleryError
+          ? `<div class="gallery-empty"><span>${esc(galleryError)}</span></div>`
+          : projects.length
+            ? `<div class="public-project-grid">${projects.map((project, index) => {
+                const photo = safeProjectImage(project.imageDataUrl);
+                if (!photo) return "";
+                return `<article class="public-project-card">
+                  <button class="public-project-image-button" type="button" data-gallery-index="${index}" aria-label="Preview ${esc(project.title)} photograph">
+                    <img src="${esc(photo)}" alt="${esc(project.title)}">
+                  </button>
+                  <div class="public-project-body"><span class="badge">${esc(project.category)}</span><h4>${esc(project.title)}</h4><p>${esc(project.description || "")}</p><time datetime="${esc(project.completedAt)}">Completed ${esc(project.completedAt)}</time></div>
+                </article>`;
+              }).join("")}</div>`
+            : '<div class="gallery-empty"><i data-lucide="images"></i><strong>No public projects yet</strong><span>This provider has not published project photographs.</span></div>';
+        el.innerHTML = `
+          <div class="provider-detail-layout">
+            <article class="card provider-detail-card">
+              <img class="provider-detail-cover" src="${image}" alt="${esc(provider.name)} profile photograph">
+              <div class="card-body">
+                <div class="provider-detail-heading">
+                  <div><h1>${esc(provider.name)} <i data-lucide="badge-check" aria-label="Verified provider" class="provider-verified-icon"></i></h1><p class="muted">${esc(provider.business)}</p></div>
+                  <button class="icon-button" id="wish" aria-label="Add provider to wishlist"><i data-lucide="heart"></i></button>
+                </div>
+                <div class="stats-row provider-detail-stats"><span>★ ${Number(provider.rating) || 0}</span><span>${esc(years)}</span><span><i data-lucide="map-pin"></i> ${esc(provider.location || provider.city)}</span></div>
+                <section class="professional-section"><h3>Business description</h3><p>${esc(provider.description || "No business description provided.")}</p></section>
+                <section class="professional-section"><h3>Business address and city</h3><p>${esc(provider.address || "Address not listed")}${provider.city ? `, ${esc(provider.city)}` : ""}</p></section>
+                <section class="professional-section"><h3>Work area</h3><span class="badge">${esc(provider.category || "Not listed")}</span></section>
+                ${provider.practicalExperienceYears !== null ? `<section class="professional-section"><h3>Practical experience</h3><p>${provider.practicalExperienceYears} ${provider.practicalExperienceYears === 1 ? "year" : "years"}</p></section>` : ""}
+                <section class="professional-section"><h3>Skills</h3><p>${esc(provider.skills || "No skills listed.")}</p></section>
+                ${provider.previousWorkDescription ? `<section class="professional-section"><h3>Previous work</h3><p>${esc(provider.previousWorkDescription)}</p></section>` : ""}
+                <section class="professional-section"><h3>Relevant portfolio projects</h3>${portfolioMarkup}</section>
+                ${references ? `<section class="professional-section"><h3>Customer references</h3>${references}<p class="muted reference-consent-note">Published with the provider's stated permission.</p></section>` : ""}
+                <section class="professional-section"><div class="gallery-section-heading"><div><h3>My Project Gallery</h3><p class="muted">Completed work shared by this verified provider.</p></div></div>${galleryMarkup}</section>
+              </div>
+            </article>
+            <aside class="card provider-booking-card"><div class="card-body">
+              <h2>Request a visit</h2>
+              <p class="muted">The provider will inspect your work and send a quotation. No payment is due when you request a visit.</p>
+              <form id="bookingForm" class="form-grid" novalidate>
+                <div class="field full"><label for="bookingDate">Preferred visit date</label><input id="bookingDate" name="date" type="date" required></div>
+                <div class="field full" id="bookingTimeField"><label for="bookingTime">Available time</label><select id="bookingTime" disabled><option value="">Choose a visit date first</option></select></div>
+                <div class="field full"><label for="bookingAddress">Visit address</label><textarea id="bookingAddress" name="address" maxlength="500" required></textarea></div>
+                <div class="field full"><label for="bookingRequirements">Describe the work to inspect</label><textarea id="bookingRequirements" name="requirements" maxlength="1200" required></textarea></div>
+                <button class="btn btn-primary full" type="submit">Request a visit</button>
+              </form>
+              <button class="btn btn-outline full" id="chat" style="margin-top:10px"><i data-lucide="messages-square"></i> Chat with provider</button>
+            </div></aside>
+          </div>`;
+
+        const bookingForm = document.getElementById("bookingForm");
+        const bookingDateInput = document.getElementById("bookingDate");
+        const bookingTimeField = document.getElementById("bookingTimeField");
+        let isBookingSubmitting = false;
+        let bookingWasCreated = false;
+        const bookingSubmitButton = bookingForm.querySelector('button[type="submit"]');
+        let selectedDateHasTimes = false;
+        let timeRenderRequest = 0;
+
+        function setBookingAvailability(available) {
+          selectedDateHasTimes = available;
+          bookingSubmitButton.disabled = !available || isBookingSubmitting;
+        }
+
+        async function renderBookingTimes() {
+          const requestNumber = ++timeRenderRequest;
+          const day = weekdayForDate(bookingDateInput.value);
+          setBookingAvailability(false);
+          if (!day) {
+            bookingTimeField.innerHTML = '<label for="bookingTime">Available time</label><select id="bookingTime" disabled><option value="">Choose a visit date first</option></select>';
+            return;
+          }
+          const currentProvider = await getApprovedProvider(provider.uid);
+          if (requestNumber !== timeRenderRequest) return;
+          if (!currentProvider) throw new Error("This provider is no longer available for bookings.");
+          const holidays = currentProvider.availabilityHolidays || [];
+          if (holidays.includes(day)) {
+            bookingTimeField.innerHTML = '<label>Available time</label><div class="badge badge-warning" role="status">Provider is unavailable on this day. Please select another day.</div>';
+            return;
+          }
+          const currentAvailability = currentProvider.availability || [];
+          const currentSlots = currentAvailability.flatMap(item => {
+            const range = getTimeSlotRange(item);
+            return range
+              ? [{ day: typeof item === "string" ? "" : item?.day || "", ...range }]
+              : [];
+          });
+          if (currentSlots.length) {
+            const slots = [...new Map(currentSlots
+              .filter(item => !item.day || item.day === day)
+              .map(item => [`${item.start}|${item.end}`, item])).values()];
+            if (!slots.length) {
+              bookingTimeField.innerHTML = `<label>Available time</label><p class="muted" role="status">No complete time slots are configured for ${esc(day)}.</p>`;
+              return;
+            }
+            const availableSlots = await getAvailableBookingSlots(provider.uid, bookingDateInput.value, slots);
+            if (requestNumber !== timeRenderRequest) return;
+            if (!availableSlots.length) {
+              bookingTimeField.innerHTML = `<label>Available time</label><p class="muted" role="status">All configured time slots for ${esc(day)} are already booked.</p>`;
+              return;
+            }
+            bookingTimeField.innerHTML = `<label for="bookingTime">Available time</label><select id="bookingTime" name="time" required>${availableSlots.map(slot => `<option value="${esc(`${slot.start}|${slot.end}`)}">${esc(slot.start)} – ${esc(slot.end)}</option>`).join("")}</select>`;
+          } else {
+            if (currentAvailability.length) {
+              bookingTimeField.innerHTML = `<label>Available time</label><p class="muted" role="status">This provider needs to add an end time to their configured slots for ${esc(day)}.</p>`;
+              return;
+            }
+            bookingTimeField.innerHTML = `<label>Available time</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div class="field"><label for="bookingTime">Start time</label><input id="bookingTime" name="time" type="text" placeholder="HH:MM AM/PM" pattern="(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)" title="Use HH:MM AM/PM" required></div>
+              <div class="field"><label for="bookingEndTime">End time</label><input id="bookingEndTime" name="endTime" type="text" placeholder="HH:MM AM/PM" pattern="(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)" title="Use HH:MM AM/PM" required></div>
+            </div>`;
+          }
+          setBookingAvailability(true);
+        }
+
+        function refreshBookingTimes() {
+          const requestNumber = timeRenderRequest + 1;
+          renderBookingTimes().catch(error => {
+            if (requestNumber !== timeRenderRequest) return;
+            console.error("Could not load available booking time slots:", error);
+            bookingTimeField.innerHTML = '<label>Available time</label><p class="muted" role="status">Available time slots could not be checked. Please try again.</p>';
+            toast(error.message || "Available time slots could not be checked.", "error");
+          });
+        }
+
+        bookingDateInput.addEventListener("change", refreshBookingTimes);
+        refreshBookingTimes();
+
+        bookingForm.addEventListener("submit", async event => {
+          event.preventDefault();
+          if (isBookingSubmitting || bookingWasCreated) return;
+          isBookingSubmitting = true;
+          let booking;
+          try {
+            const form = new FormData(bookingForm);
+            const date = String(form.get("date") || "").trim();
+            const selectedTime = String(form.get("time") || "").trim().toUpperCase();
+            const [time, selectedEndTime] = selectedTime.split("|");
+            const timeValue = String(time || "").trim().toUpperCase();
+            const endTime = String(selectedEndTime || form.get("endTime") || "").trim().toUpperCase();
+            const address = String(form.get("address") || "").trim();
+            const requirements = String(form.get("requirements") || "").trim();
+            const currentProvider = await getApprovedProvider(provider.uid);
+            if (!currentProvider) throw new Error("This provider is no longer available for bookings.");
+            const dateParts = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            const parsedDate = dateParts ? new Date(`${date}T00:00:00.000Z`) : null;
+            const validDate = parsedDate && !Number.isNaN(parsedDate.getTime())
+              && parsedDate.toISOString().slice(0, 10) === date;
+            const selectedWeekday = weekdayForDate(date);
+            if (!validDate || !selectedWeekday) {
+              toast("Choose a valid booking date.", "error");
+              document.getElementById("bookingDate").focus();
+              return;
+            }
+            if ((currentProvider.availabilityHolidays || []).includes(selectedWeekday)) {
+              toast("Provider is unavailable on this day. Please select another day.", "error");
+              return;
+            }
+            if (!selectedDateHasTimes) {
+              toast("No visit times are available for the selected date.", "error");
+              return;
+            }
+            const validationError = !getTimeSlotRange({ start: timeValue, end: endTime })
+                ? ["Choose a valid booking time.", document.getElementById("bookingTime")]
+              : !address || address.length > 500
+                    ? ["Enter a visit address of at most 500 characters.", document.getElementById("bookingAddress")]
+                  : !requirements || requirements.length > 1200
+                    ? ["Describe the work to inspect in at most 1,200 characters.", document.getElementById("bookingRequirements")]
+                    : null;
+            if (validationError) {
+              toast(validationError[0], "error");
+              validationError[1]?.focus();
+              return;
+            }
+
+            bookingSubmitButton.disabled = true;
+            bookingSubmitButton.textContent = "Submitting...";
+            bookingSubmitButton.setAttribute("aria-busy", "true");
+            booking = await createBooking(provider, {
+              date,
+              time: timeValue,
+              endTime,
+              address,
+              requirements
+            });
+            bookingWasCreated = true;
+            toast("Visit request sent. You can pay after accepting the provider's quotation.", "success");
+            bookingSubmitButton.textContent = "Visit requested";
+            bookingSubmitButton.removeAttribute("aria-busy");
+            setTimeout(() => location.href = "bookings.html", 700);
+          } catch (error) {
+            console.error("Could not complete booking or payment:", error);
+            const message = error?.message || "The booking request could not be completed.";
+            toast(message, "error");
+            if (bookingWasCreated) {
+              bookingSubmitButton.textContent = "Booking created";
+              bookingSubmitButton.removeAttribute("aria-busy");
+            }
+          } finally {
+            isBookingSubmitting = false;
+            if (!bookingWasCreated) {
+              bookingSubmitButton.disabled = !selectedDateHasTimes;
+              bookingSubmitButton.textContent = "Request a visit";
+              bookingSubmitButton.removeAttribute("aria-busy");
+            }
+          }
+        });
+        document.getElementById("wish").addEventListener("click", () => {
+          const wishlist = read("skillconnect_wishlist");
+          if (!wishlist.includes(provider.uid)) {
+            wishlist.push(provider.uid);
+            write("skillconnect_wishlist", wishlist);
+            toast("Added to wishlist", "success");
+          } else {
+            toast("Already in your wishlist", "success");
+          }
+        });
+        document.getElementById("chat").addEventListener("click", () => {
+          openConversation(provider.uid);
+          location.href = "chat.html";
+        });
+
+        const lightbox = document.getElementById("galleryLightbox");
+        document.getElementById("closeGalleryLightbox").addEventListener("click", () => lightbox.close());
+        el.querySelectorAll("[data-gallery-index]").forEach(button => button.addEventListener("click", () => {
+          const project = projects[Number(button.dataset.galleryIndex)];
+          const photo = safeProjectImage(project?.imageDataUrl);
+          if (!photo) return;
+          document.getElementById("galleryLightboxImage").src = photo;
+          document.getElementById("galleryLightboxImage").alt = project.title || "Project photograph";
+          document.getElementById("galleryLightboxCaption").textContent = `${project.title || ""}${project.description ? ` — ${project.description}` : ""}`;
+          lightbox.showModal();
+        }));
+        refreshIcons();
+      }
+    } catch (error) {
+      console.error("Could not load approved provider profile:", error);
+      toast(error?.message || "Provider profile could not be loaded. Please try again later.", "error");
+      el.innerHTML = '<div class="empty-state">Provider profile could not be loaded. Please try again later.</div>';
+    }
+  </script>
+</body>
+</html>

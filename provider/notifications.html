@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Provider Notifications</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/quotation.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a class="active" href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu aria-label="Toggle menu"><i data-lucide="menu"></i></button><strong>Notifications</strong><button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content">
+        <div class="quotation-section-heading"><div><h1>Notifications</h1><p class="muted">Updates for your SkillConnect activity.</p></div><button class="btn btn-outline" id="readAll" type="button">Mark all read</button></div>
+        <article class="card"><div id="notificationList"></div></article>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, refreshIcons, toast } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import {
+      markFirestoreNotificationsRead, watchFirestoreNotifications
+    } from "../js/notifications.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session) {
+      initShell("Service Provider");
+      const container = document.getElementById("notificationList");
+      let notifications = [];
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+      const dateValue = value => value?.toDate ? value.toDate() : new Date(value || 0);
+
+      function render() {
+        container.innerHTML = notifications.length
+          ? notifications.map(item => `<div class="notification-row ${item.read ? "" : "unread"}">
+              <strong>${escapeHtml(item.title)}</strong>
+              <p class="muted">${escapeHtml(item.message)}</p>
+              <small class="muted">${escapeHtml(dateValue(item.createdAt).toLocaleString())}</small>
+            </div>`).join("")
+          : '<div class="empty-state">You are all caught up.</div>';
+        refreshIcons();
+      }
+
+      watchFirestoreNotifications(session.uid, rows => {
+        notifications = rows;
+        render();
+      }, error => {
+        console.error("Could not load provider notifications:", error);
+        toast("Notifications could not be loaded.", "error");
+      });
+      document.getElementById("readAll").onclick = async () => {
+        const button = document.getElementById("readAll");
+        button.disabled = true;
+        try {
+          await markFirestoreNotificationsRead(notifications);
+          toast("Notifications marked as read.", "success");
+        } catch (error) {
+          console.error("Could not mark provider notifications as read:", error);
+          toast(error.message || "Notifications could not be updated.", "error");
+        } finally {
+          button.disabled = false;
+        }
+      };
+      render();
+    }
+  </script>
+</body>
+</html>

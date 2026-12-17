@@ -1,0 +1,84 @@
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My bookings</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a class="active" href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>My bookings</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1 style="margin-top:0;color:var(--navy)">Booking history</h1><article class="card"><div class="card-body table-wrap" id="bookingTable"></div></article></section></main></div>
+<script type="module">
+import { formatTimeRange, initShell, money, statusBadge, toast, refreshIcons } from "../js/app.js";
+import { requireAuth } from "../js/guards.js";
+import { updateBooking, watchCustomerBookings } from "../js/booking.js";
+import { collectOnlinePayment } from "../js/payments.js";
+const session = requireAuth(["Customer"]);
+if (session) {
+  initShell("Customer");
+  const container = document.getElementById("bookingTable");
+  let latestBookings = [];
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  const paymentStatusLabel = status => status === "PAID"
+    ? "Confirmed"
+    : status === "PENDING" ? "Awaiting Payment" : status || "—";
+  const paymentSummary = booking => {
+    if (booking.bookingType !== "DIRECT") {
+      return `${booking.paymentMethod || "—"}${booking.paymentMethod === "Online"
+        ? ` · ${paymentStatusLabel(booking.paymentStatus || "PENDING")}` : ""}`;
+    }
+    const status = booking.paymentStatus === "PAID" ? "Paid"
+      : booking.paymentStatus === "PENDING_COLLECTION" ? "Cash collection pending"
+        : booking.paymentStatus === "PENDING" ? "Razorpay payment pending"
+          : booking.acceptedQuotationId ? "Quotation accepted · choose payment"
+            : "Awaiting quotation";
+    return `${status}${["Cash", "Online"].includes(booking.paymentMethod)
+      ? ` · ${booking.paymentMethod}` : ""}`;
+  };
+  function render(bookings) {
+    latestBookings = bookings;
+    container.innerHTML = bookings.length ? `<table><thead><tr><th>ID</th><th>Request</th><th>Provider</th><th>Date</th><th>Amount</th><th>Payment</th><th>Status</th><th>Action</th></tr></thead><tbody>${bookings.map(booking => `<tr>
+      <td>${esc(booking.id)}</td><td>${esc(booking.requirements || booking.service || "Visit request")}</td><td>${esc(booking.providerName)}</td>
+      <td>${esc(booking.date)} ${esc(formatTimeRange(booking.time, booking.endTime))}</td><td>${booking.bookingType === "DIRECT" && !booking.amount ? "—" : money(booking.amount)}</td>
+      <td>${esc(paymentSummary(booking))}</td><td>${statusBadge(booking.status)}</td>
+      <td>${booking.paymentMethod === "Online" && booking.paymentStatus === "PENDING" && booking.status === "PENDING"
+        ? `<button class="btn btn-sm btn-primary" data-pay="${esc(booking.id)}">Pay now</button>`
+        : ""}${["PENDING", "ACCEPTED", "CONFIRMED"].includes(booking.status)
+        ? `<button class="btn btn-sm btn-danger" data-cancel="${esc(booking.id)}">Cancel</button>`
+        : booking.status === "COMPLETED" ? `<button class="btn btn-sm btn-outline" data-review="${esc(booking.id)}">Review</button>` : ""}</td>
+    </tr>`).join("")}</tbody></table>` : '<div class="empty-state">No booking requests yet.</div>';
+    refreshIcons();
+  }
+  container.onclick = async event => {
+    const pay = event.target.closest("[data-pay]");
+    if (pay) {
+      const booking = latestBookings.find(item => item.id === pay.dataset.pay);
+      if (!booking) return;
+      pay.disabled = true;
+      try {
+        const payment = await collectOnlinePayment(booking);
+        toast(payment.status === "PAID_CANCELLED"
+          ? "Payment was captured after cancellation. Contact support to request a refund."
+          : "Payment verified successfully.", payment.status === "PAID_CANCELLED" ? "error" : "success");
+      } catch (error) {
+        console.error("Could not complete Razorpay payment:", error);
+        toast(error.message || "Payment could not be verified.", "error");
+        pay.disabled = false;
+      }
+      return;
+    }
+    const cancel = event.target.closest("[data-cancel]");
+    if (cancel) {
+      if (!window.confirm("Cancel this booking?")) return;
+      cancel.disabled = true;
+      try {
+        await updateBooking(cancel.dataset.cancel, "CANCELLED");
+        toast("Booking cancelled.", "success");
+      } catch (error) {
+        console.error("Could not cancel booking:", error);
+        toast(error.message || "Booking could not be cancelled.", "error");
+        cancel.disabled = false;
+      }
+      return;
+    }
+    if (event.target.closest("[data-review]")) toast("Review submission ready for completed booking.", "success");
+  };
+  watchCustomerBookings(session.uid, render, error => {
+    console.error("Could not load customer bookings:", error);
+    container.innerHTML = '<div class="empty-state">Bookings could not be loaded. Confirm your sign-in and Firestore rules, then refresh.</div>';
+  });
+}
+</script></body></html>

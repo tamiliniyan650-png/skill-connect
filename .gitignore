@@ -1,0 +1,6 @@
+node_modules/
+server/.env
+server/service-account.json
+server/service-account.json.json
+server/.env.*
+!server/.env.example

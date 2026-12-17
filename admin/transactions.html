@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transactions | SkillConnect Admin</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar"><a class="brand" href="../index.html">SkillConnect</a><nav class="sidebar-nav">
+      <a href="dashboard.html">Overview</a><a href="categories.html">Categories</a>
+      <a href="bookings.html">Bookings</a><a class="active" href="transactions.html">Transactions</a><a href="commissions.html">Commissions</a>
+    </nav></aside>
+    <main class="dashboard-main">
+      <header class="topbar"><strong>Transaction management</strong><button class="icon-button" data-signout>Sign out</button></header>
+      <section class="dashboard-content">
+        <div class="module-heading"><div><h1>Transactions</h1><p class="muted">Payment ledger records linked to Firestore bookings.</p></div></div>
+        <div class="module-note"><strong>Razorpay payment processing.</strong> Online payments and refunds are processed by Razorpay after server-side verification. Configure test keys before accepting online payments. Cash collection is recorded separately.</div>
+        <div class="module-toolbar">
+          <label class="sr-only" for="transactionSearch">Search transactions</label><input class="input" id="transactionSearch" type="search" placeholder="Search transaction, booking, customer, or provider">
+          <select class="input" id="transactionStatus" aria-label="Filter by payment status">
+            <option value="">All payment statuses</option><option value="PENDING_COLLECTION">Pending collection</option>
+            <option value="PAID">Paid</option><option value="REFUND_PENDING">Refund pending</option>
+            <option value="PARTIALLY_REFUNDED">Partially refunded</option>
+            <option value="REFUNDED">Refunded</option><option value="VOIDED">Voided</option>
+          </select>
+          <select class="input" id="transactionMethod" aria-label="Filter by payment method"><option value="">All methods</option><option>Cash</option><option>Online</option></select>
+        </div>
+        <p class="module-message" id="transactionMessage" role="status">Connecting to Firestore…</p>
+        <article class="card table-wrap"><div class="card-body" id="transactionTable"></div></article>
+        <div class="module-pager" id="transactionPager"></div>
+      </section>
+    </main>
+  </div>
+  <dialog class="module-dialog" id="transactionDialog">
+    <div>
+      <div class="dialog-heading"><h2>Transaction details</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <div id="transactionDetails"></div>
+      <div class="dialog-actions" id="transactionActions"></div>
+    </div>
+  </dialog>
+  <dialog class="module-dialog" id="refundDialog">
+    <form id="refundForm" method="dialog">
+      <div class="dialog-heading"><h2>Issue a full Razorpay refund</h2><button class="icon-button" type="button" data-close-refund aria-label="Close">×</button></div>
+      <p class="module-note">Razorpay will return the full captured amount to the customer’s original payment method.</p>
+      <div class="field"><label for="refundReason">Reason</label><textarea id="refundReason" name="reason" maxlength="600" required rows="3"></textarea></div>
+      <p class="module-form-error" id="refundFormError" role="alert"></p>
+      <div class="dialog-actions"><button class="btn btn-outline" type="button" data-close-refund>Cancel</button><button class="btn btn-primary" type="submit">Issue refund</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="../js/admin-transactions.js"></script>
+</body>
+</html>
