@@ -28,16 +28,24 @@ async function paymentApi(path, body) {
       apiBaseUrl: baseUrl,
       error
     });
-    throw new Error("Could not reach the payment server. Check its URL, status, and allowed website origins.");
+    const networkMessage = error instanceof Error && error.message.trim()
+      ? error.message
+      : "Unknown network error";
+    throw new Error(
+      `Could not connect to the payment API at ${baseUrl}: ${networkMessage}. Check the backend status and allowed website origins.`
+    );
   }
 
   let result;
+  let responseText;
   try {
-    result = await response.json();
+    responseText = await response.text();
+    result = responseText ? JSON.parse(responseText) : null;
   } catch (error) {
     console.error("The payment API returned an unreadable response:", {
       endpoint: path,
       status: response.status,
+      responseText,
       error
     });
     throw new Error(`The payment server returned an invalid response (${response.status}).`);
@@ -45,6 +53,12 @@ async function paymentApi(path, body) {
   if (!response.ok) {
     const code = result?.error?.code;
     const message = result?.error?.message;
+    console.error("The payment API returned an error:", {
+      endpoint: path,
+      status: response.status,
+      statusText: response.statusText,
+      error: result?.error || responseText
+    });
     const isModulePayment = path.includes("/module-");
     if (code === "failed-precondition" && /online payments are not configured/i.test(message || "")) {
       throw new Error(isModulePayment
@@ -56,7 +70,17 @@ async function paymentApi(path, body) {
         ? "The payment service is unavailable. No payment or activation was recorded; retry later or contact support."
         : "Your booking is saved as awaiting payment, but the payment server is unavailable. Retry later, or cancel it in My Bookings and choose Cash on Delivery.");
     }
-    throw new Error(message || `The payment server returned an error (${response.status}).`);
+    throw new Error(message || responseText?.trim().slice(0, 300)
+      || `The payment server returned an error (${response.status}${response.statusText
+        ? ` ${response.statusText}` : ""}).`);
+  }
+  if (!result || typeof result !== "object") {
+    console.error("The payment API returned an invalid response:", {
+      endpoint: path,
+      status: response.status,
+      responseText
+    });
+    throw new Error(`The payment server returned an invalid response (${response.status}).`);
   }
   return result;
 }

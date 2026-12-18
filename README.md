@@ -77,19 +77,19 @@ The backend is in `server/` and runs as a regular Node.js service; it does not u
    RAZORPAY_KEY_ID=rzp_test_...
    RAZORPAY_KEY_SECRET=...
    RAZORPAY_WEBHOOK_SECRET=...
-   FRONTEND_ORIGINS=https://your-skillconnect-site.example
+   FRONTEND_ORIGINS=https://skill-connect-91b26.web.app,https://skill-connect-91b26.firebaseapp.com
    ```
 
-   The backend always allows the local origins `http://localhost:5000`, `http://localhost:5500`, `http://127.0.0.1:5000`, and `http://127.0.0.1:5500`. Add each deployed frontend origin (scheme and hostname, with a port only when needed) to `FRONTEND_ORIGINS`, comma-separated, and restart the backend. Configured origins are added to the local origins; do not use a wildcard.
+   The backend always allows the Firebase Hosting origins above and local origins on ports 3000, 3001, 5000, and 5500 at `localhost` and `127.0.0.1`. Add any other deployed frontend origin (including its `https://` scheme) to `FRONTEND_ORIGINS`, comma-separated, and restart the backend. Configured origins are added to the defaults; do not use a wildcard. On Render, do not set `PORT` manually: the service listens on Render's provided `PORT`.
 
-   For local credentials, download a service-account JSON from Firebase Console → Project settings → Service accounts. Place it in the backend directory as `server/serviceAccountKey.json` (next to `server/index.js`) and add this line to `server/.env`:
+   For local credentials, download a service-account JSON from Firebase Console → Project settings → Service accounts. Place it in the backend directory as `server/serviceAccountKey.json` (next to `server/index.js`) and set `FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json` in `server/.env`. The local backend defaults to port `3001`; Render supplies its own `PORT` and `FIREBASE_SERVICE_ACCOUNT_PATH` environment settings, which take precedence over `.env`. On Render, upload the service-account JSON as a secret file and set `FIREBASE_SERVICE_ACCOUNT_PATH=/etc/secrets/service-account.json`.
 
    ```dotenv
    FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json
    ```
 
    Relative paths resolve from `server/`; this path takes precedence if both credential settings are present. The file must contain non-empty service-account JSON with a valid PEM `private_key`; startup aborts with a redacted diagnostic if the file or key is invalid. The filename is ignored by Git. Alternatively, omit the path and set `FIREBASE_SERVICE_ACCOUNT_JSON` to the complete one-line JSON in single quotes, preserving escaped private-key newlines (`\n`) as shown in `server/.env.example`. The regular local Node backend needs neither Firebase Blaze nor Firebase Secret Manager. Keep the downloaded file and `.env` private; never commit credentials.
-4. Local payment requests use the frontend's loopback hostname and port `3001` automatically. For a deployed frontend, set `configuredPaymentApiUrl` in `js/payment-config.js` to the backend HTTPS origin, for example `https://api.yourdomain.com`, and add the exact frontend origin(s) to `FRONTEND_ORIGINS`.
+4. `js/payment-config.js` selects `http://localhost:3001` for local pages served from `localhost` or `127.0.0.1`, and uses `https://skill-connect-api-dg38.onrender.com` for the deployed site. Update these two URLs in that file if either host changes.
 5. In one terminal, install and start the backend locally:
 
    ```bash

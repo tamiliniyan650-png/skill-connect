@@ -65,11 +65,20 @@ const PORT = Number(process.env.PORT || 3001);
 const localOrigins = [
   "http://localhost:5000",
   "http://localhost:5500",
+  "http://localhost:3000",
+  "http://localhost:3001",
   "http://127.0.0.1:5000",
-  "http://127.0.0.1:5500"
+  "http://127.0.0.1:5500",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001"
+];
+const productionOrigins = [
+  "https://skill-connect-91b26.web.app",
+  "https://skill-connect-91b26.firebaseapp.com"
 ];
 const allowedOrigins = new Set([
   ...localOrigins,
+  ...productionOrigins,
   ...(process.env.FRONTEND_ORIGINS || "")
     .split(",")
     .map(origin => origin.trim())

@@ -15,11 +15,32 @@ test("keeps local origins allowed alongside configured deployed origins", async 
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  for (const origin of ["http://localhost:5500", "https://skillconnect.example"]) {
+  for (const origin of [
+    "http://localhost:5500",
+    "http://localhost:3000",
+    "https://skillconnect.example",
+    "https://skill-connect-91b26.web.app",
+    "https://skill-connect-91b26.firebaseapp.com"
+  ]) {
     const response = await fetch(`${baseUrl}/health`, { headers: { Origin: origin } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("access-control-allow-origin"), origin);
   }
+
+  const preflight = await fetch(`${baseUrl}/api/payments/quotation-orders`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://skill-connect-91b26.web.app",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "authorization,content-type"
+    }
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(
+    preflight.headers.get("access-control-allow-origin"),
+    "https://skill-connect-91b26.web.app"
+  );
+  assert.match(preflight.headers.get("access-control-allow-methods"), /POST/);
 
   const moduleOrder = await fetch(`${baseUrl}/api/payments/module-orders`, {
     method: "POST",
@@ -33,6 +54,20 @@ test("keeps local origins allowed alongside configured deployed origins", async 
   assert.equal(
     moduleOrder.headers.get("access-control-allow-origin"),
     "https://skillconnect.example"
+  );
+
+  const quotationOrder = await fetch(`${baseUrl}/api/payments/quotation-orders`, {
+    method: "POST",
+    headers: {
+      Origin: "https://skill-connect-91b26.web.app",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ quotationId: "test-quotation" })
+  });
+  assert.equal(quotationOrder.status, 401);
+  assert.equal(
+    quotationOrder.headers.get("access-control-allow-origin"),
+    "https://skill-connect-91b26.web.app"
   );
 
   const rejected = await fetch(`${baseUrl}/health`, {
