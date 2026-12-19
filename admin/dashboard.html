@@ -339,19 +339,25 @@ async function loadDashboard() {
         let transactions = [];
         const renderDashboard = () => {
             const successfulPayments = transactions.filter(item =>
-                !item.type && item.bookingId && item.status === "PAID");
+                !item.type && item.bookingId && ["PAID", "PARTIALLY_REFUNDED"].includes(item.status));
             const transactionBookingIds = new Set(successfulPayments.map(item => item.bookingId));
             const quotationPayments = commissions.filter(item =>
-                item.paymentStatus === "PAID" && item.bookingId && !transactionBookingIds.has(item.bookingId));
+                ["PAID", "PARTIALLY_REFUNDED"].includes(item.paymentStatus)
+                && item.bookingId && !transactionBookingIds.has(item.bookingId));
             const allSuccessfulPayments = [
-                ...successfulPayments,
+                ...successfulPayments.map(item => ({
+                    ...item,
+                    amount: Math.max(0, Number(item.amount || 0) - Number(item.refundAmount || 0))
+                })),
                 ...quotationPayments.map(item => ({
-                    amount: item.serviceAmount,
+                    amount: Math.max(0, Number(item.serviceAmount || 0) - Number(item.refundAmount || 0)),
                     bookingId: item.bookingId
                 }))
             ];
-            const commissionValue = item => Number(item.commissionAmount ?? item.amount ?? 0);
-            const providerValue = item => Number(item.providerEarnings ?? item.providerAmount ?? 0);
+            const commissionValue = item => Math.max(0, Number(item.commissionAmount ?? item.amount ?? 0)
+                - Number(item.commissionReversalAmount || 0));
+            const providerValue = item => Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0)
+                - Number(item.providerEarningsReversal || 0));
             const paymentDate = item => item.createdAt?.toDate
                 ? item.createdAt.toDate()
                 : new Date(item.createdAt || 0);
@@ -365,7 +371,8 @@ async function loadDashboard() {
             };
             const totalCommission = commissions.reduce((total, item) => total + commissionValue(item), 0);
             const pendingCommission = commissions
-                .filter(item => (item.commissionStatus || item.status) === "PENDING")
+                .filter(item => (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
+                    ? "EARNED" : item.commissionStatus || item.status) === "EARNED")
                 .reduce((total, item) => total + commissionValue(item), 0);
             const statistics = [
                 ["Customers", conversations.length, "users"],

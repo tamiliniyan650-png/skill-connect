@@ -14,11 +14,21 @@ if (session) {
   onSnapshot(query(collection(db, "commissions"), where("providerId", "==", session.uid)), snapshot => {
     const commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
     const gross = commissions.reduce((sum, item) => sum + Number(item.providerAmount || 0) + Number(item.amount || 0), 0);
-    const pending = commissions.filter(item => item.status === "PENDING").reduce((sum, item) => sum + Number(item.providerAmount || 0), 0);
-    const deduction = commissions.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const pending = commissions.filter(item =>
+      ["EARNED", "PENDING"].includes(item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
+        ? "EARNED" : item.commissionStatus || item.status)
+      && !["REFUND_PENDING", "REFUNDED"].includes(item.paymentStatus))
+      .reduce((sum, item) => sum + Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0)
+        - Number(item.providerEarningsReversal || 0)), 0);
+    const deduction = commissions.reduce((sum, item) => sum + Math.max(0,
+      Number(item.commissionAmount ?? item.amount ?? 0) - Number(item.commissionReversalAmount || 0)), 0);
     document.getElementById("earnings").innerHTML = [["Gross booking value", gross], ["Pending payout", pending], ["Commission deducted", deduction]]
       .map(item => `<article class="card stat-card"><div class="muted">${item[0]}</div><div class="stat-value">${money(item[1])}</div></article>`).join("");
-    table.innerHTML = commissions.length ? `<table><thead><tr><th>Booking</th><th>Gross</th><th>Commission</th><th>Payable</th><th>Status</th></tr></thead><tbody>${commissions.map(item => `<tr><td>${esc(item.bookingId)}</td><td>${money(Number(item.providerAmount || 0) + Number(item.amount || 0))}</td><td>${money(item.amount)}</td><td>${money(item.providerAmount)}</td><td>${statusBadge(item.status)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">No earnings records yet.</div>';
+    table.innerHTML = commissions.length ? `<table><thead><tr><th>Booking</th><th>Gross</th><th>Commission</th><th>Payable</th><th>Status</th></tr></thead><tbody>${commissions.map(item => {
+      const commissionStatus = item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
+        ? "EARNED" : item.commissionStatus || item.status;
+      return `<tr><td>${esc(item.bookingId)}</td><td>${money(item.serviceAmount ?? Number(item.providerAmount || 0) + Number(item.amount || 0))}</td><td>${money(Math.max(0, Number(item.commissionAmount ?? item.amount ?? 0) - Number(item.commissionReversalAmount || 0)))}</td><td>${money(Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0) - Number(item.providerEarningsReversal || 0))}</td><td>${statusBadge(commissionStatus)}</td></tr>`;
+    }).join("")}</tbody></table>` : '<div class="empty-state">No earnings records yet.</div>';
     refreshIcons();
   }, error => {
     console.error("Could not load earnings:", error);

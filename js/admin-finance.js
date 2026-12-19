@@ -21,9 +21,31 @@ function report(error, action) {
 
 function statusBadge(status) {
   const value = String(status || "UNKNOWN");
-  const kind = ["PAID", "APPROVED"].includes(value) ? "success"
+  const kind = ["EARNED", "PAID", "APPROVED"].includes(value) ? "success"
     : ["PENDING", "REQUESTED"].includes(value) ? "warning" : "danger";
   return `<span class="badge badge-${kind}">${escapeHtml(value)}</span>`;
+}
+
+function canPayCommission(item) {
+  if (["REFUND_PENDING", "REFUNDED"].includes(item.paymentStatus)
+    || item.commissionStatus === "REFUNDED" || item.status === "REFUNDED") return false;
+  if (item.commissionStatus === "EARNED") {
+    return ["PAID", "PARTIALLY_REFUNDED"].includes(item.paymentStatus);
+  }
+  if (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID") return true;
+  return !item.commissionStatus && item.status === "PENDING" && !item.paymentStatus;
+}
+
+function commissionStatus(item) {
+  if (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID") return "EARNED";
+  return item.commissionStatus || item.status;
+}
+
+function payableProviderEarnings(item) {
+  return Math.max(0, Math.round((
+    Number(item.providerEarnings ?? item.providerAmount ?? 0)
+    - Number(item.providerEarningsReversal || 0)
+  ) * 100) / 100);
 }
 
 function renderCommissions() {
@@ -34,7 +56,7 @@ function renderCommissions() {
   const to = $("commissionTo").value;
   const rows = state.commissions.filter(item =>
     (!search || `${item.bookingId || ""} ${item.customerName || ""} ${item.customerId || ""} ${item.providerName || ""} ${item.providerId || ""} ${item.payoutId || ""}`.toLowerCase().includes(search))
-    && (!status || (item.commissionStatus || item.status) === status)
+    && (!status || commissionStatus(item) === status)
     && (!category || (item.serviceCategory || "") === category)
     && (!from || dateValue(item.createdAt) >= from)
     && (!to || dateValue(item.createdAt) <= to)
@@ -50,10 +72,12 @@ function renderCommissions() {
       <td>${escapeHtml(item.serviceCategory || "—")}</td>
       <td>${money(item.serviceAmount ?? Number(item.amount || 0) + Number(item.providerAmount || 0))}</td>
       <td>${Number.isFinite(Number(item.commissionPercentage ?? item.commissionRate)) ? `${escapeHtml(item.commissionPercentage ?? item.commissionRate)}%` : "—"}</td>
-      <td>${money(item.commissionAmount ?? item.amount)}</td>
-      <td>${money(item.providerEarnings ?? item.providerAmount)}</td>
+      <td>${money(Math.max(0, Number(item.commissionAmount ?? item.amount ?? 0)
+        - Number(item.commissionReversalAmount || 0)))}</td>
+      <td>${money(payableProviderEarnings(item))}${item.providerRecoveryRequired
+        ? `<small class="table-subtext">Provider recovery required: ${money(item.providerRecoveryAmount)}</small>` : ""}</td>
       <td>${statusBadge(item.paymentStatus || "PAID")}</td>
-      <td>${statusBadge(item.commissionStatus || item.status)}</td>
+      <td>${statusBadge(commissionStatus(item))}</td>
       <td>${escapeHtml(displayDate(item.createdAt))}</td></tr>`).join("")}</tbody></table>`
     : '<div class="empty-state">No commission records match these filters.</div>';
   renderPager($("commissionPager"), result.page, result.pageCount, page => {
@@ -74,15 +98,16 @@ function renderPayouts() {
     .filter(item => ["REQUESTED", "APPROVED"].includes(item.status))
     .flatMap(item => Array.isArray(item.commissionIds) ? item.commissionIds : []));
   const providerIds = [...new Set(state.commissions
-    .filter(item => item.status === "PENDING" && !reservedIds.has(item.id))
+    .filter(item => canPayCommission(item) && payableProviderEarnings(item) > 0 && !reservedIds.has(item.id))
     .map(item => item.providerId).filter(Boolean))]
     .filter(id => !search || id.toLowerCase().includes(search)).sort();
   $("payoutTable").innerHTML = providerIds.length ? `
     <table><thead><tr><th>Provider ID</th><th>Available payable</th><th>Commission count</th></tr></thead>
     <tbody>${providerIds.map(providerId => {
       const pending = state.commissions.filter(item =>
-        item.providerId === providerId && item.status === "PENDING" && !reservedIds.has(item.id));
-      const total = pending.reduce((sum, item) => sum + Number(item.providerEarnings ?? item.providerAmount ?? 0), 0);
+        item.providerId === providerId && canPayCommission(item)
+          && payableProviderEarnings(item) > 0 && !reservedIds.has(item.id));
+      const total = pending.reduce((sum, item) => sum + payableProviderEarnings(item), 0);
       return `<tr><td>${escapeHtml(providerId)}</td><td>${money(total)}</td><td>${pending.length}</td></tr>`;
     }).join("")}</tbody></table>` : '<div class="empty-state">No provider payable balances found.</div>';
 
@@ -147,12 +172,12 @@ async function handlePayoutAction(button, session) {
       const currentCommissions = await Promise.all(commissionIds.map(id =>
         transaction.get(doc(db, "commissions", id))));
       if (currentCommissions.some(item => !item.exists()
-        || item.data().status !== "PENDING"
+        || !canPayCommission(item.data())
         || item.data().providerId !== currentPayout.data().providerId)) {
         throw new Error("One or more commission records changed. Refresh before recording payment.");
       }
       const actualTotal = currentCommissions.reduce((sum, item) =>
-        sum + Number(item.data().providerAmount || 0), 0);
+        sum + payableProviderEarnings(item.data()), 0);
       if (Math.abs(actualTotal - Number(currentPayout.data().totalAmount)) > 0.01) {
         throw new Error("The payout amount no longer matches its commission allocation.");
       }

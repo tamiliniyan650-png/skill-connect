@@ -161,6 +161,26 @@ test("commission records are backend-created, immutable, and visible to provider
   await assertFails(updateDoc(doc(adminDb, "commissions", commissionId), {
     commissionAmount: 1
   }));
+  await assertSucceeds(updateDoc(doc(adminDb, "commissions", commissionId), {
+    status: "PAID",
+    commissionStatus: "PAID",
+    payoutId: "payout-1",
+    updatedAt: serverTimestamp()
+  }));
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), "commissions", commissionId), {
+      status: "REFUNDED",
+      commissionStatus: "REFUNDED",
+      paymentStatus: "REFUNDED",
+      updatedAt: Timestamp.now()
+    });
+  });
+  await assertFails(updateDoc(doc(adminDb, "commissions", commissionId), {
+    status: "PAID",
+    commissionStatus: "PAID",
+    payoutId: "payout-2",
+    updatedAt: serverTimestamp()
+  }));
 });
 
 test("booking and slot records accept new AM/PM time values", async () => {

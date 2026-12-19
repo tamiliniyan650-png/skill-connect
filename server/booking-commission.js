@@ -60,12 +60,70 @@ export function buildBookingCommission({
     commissionAmount,
     providerEarnings,
     paymentStatus: "PAID",
-    commissionStatus: "PENDING",
+    commissionStatus: "EARNED",
     commissionRate: rate,
     amount: commissionAmount,
     providerAmount: providerEarnings,
-    status: "PENDING",
+    status: "EARNED",
     createdAt,
     updatedAt: createdAt
   };
+}
+
+export function isCommissionPayable(commission) {
+  if (["REFUND_PENDING", "REFUNDED"].includes(commission.paymentStatus)
+    || commission.commissionStatus === "REFUNDED"
+    || commission.status === "REFUNDED") {
+    return false;
+  }
+  if (commission.commissionStatus === "EARNED") {
+    return ["PAID", "PARTIALLY_REFUNDED"].includes(commission.paymentStatus);
+  }
+  if (commission.commissionStatus === "PENDING" && commission.paymentStatus === "PAID") return true;
+  return !commission.commissionStatus && commission.status === "PENDING"
+    && !commission.paymentStatus;
+}
+
+export function payableProviderEarnings(commission) {
+  const earnings = Number(commission.providerEarnings ?? commission.providerAmount ?? 0);
+  const reversal = Number(commission.providerEarningsReversal || 0);
+  return Math.max(0, Math.round((earnings - reversal) * 100) / 100);
+}
+
+export function buildCommissionRefundUpdate(commission, {
+  paymentStatus,
+  refundAmountPaise,
+  serviceAmountPaise,
+  refundId,
+  updatedAt
+}) {
+  const update = { paymentStatus, updatedAt };
+  if (paymentStatus === "REFUND_PENDING") return update;
+
+  const refundFraction = Math.min(1, refundAmountPaise / serviceAmountPaise);
+  const commissionAmount = Number(commission.commissionAmount ?? commission.amount ?? 0);
+  const providerEarnings = Number(commission.providerEarnings ?? commission.providerAmount ?? 0);
+  const commissionReversalAmount = Math.round(commissionAmount * 100 * refundFraction) / 100;
+  const providerEarningsReversal = Math.round(providerEarnings * 100 * refundFraction) / 100;
+  const providerWasPaid = commission.commissionStatus === "PAID" || commission.status === "PAID";
+  Object.assign(update, {
+    refundId,
+    refundAmount: refundAmountPaise / 100,
+    commissionReversalAmount,
+    providerEarningsReversal
+  });
+  if (refundAmountPaise >= serviceAmountPaise) {
+    Object.assign(update, {
+      status: "REFUNDED",
+      commissionStatus: "REFUNDED",
+      refundedAt: updatedAt
+    });
+  }
+  if (providerWasPaid && providerEarningsReversal > 0) {
+    Object.assign(update, {
+      providerRecoveryRequired: true,
+      providerRecoveryAmount: providerEarningsReversal
+    });
+  }
+  return update;
 }

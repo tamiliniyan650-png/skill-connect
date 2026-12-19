@@ -1150,6 +1150,11 @@ service cloud.firestore {
         ])
         && request.resource.data.status == 'PAID'
         && request.resource.data.commissionStatus == 'PAID'
+        && (resource.data.commissionStatus in ['EARNED', 'PENDING']
+          || (!resource.data.keys().hasAny(['commissionStatus'])
+            && resource.data.status == 'PENDING'))
+        && (!resource.data.keys().hasAny(['paymentStatus'])
+          || resource.data.paymentStatus in ['PAID', 'PARTIALLY_REFUNDED'])
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }

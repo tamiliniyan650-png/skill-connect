@@ -12,7 +12,13 @@ import { loadFirebaseServiceAccount } from "./firebase-config.js";
 import { signatureMatches } from "./payment-crypto.js";
 import { errorText, razorpayOrderFailure } from "./payment-errors.js";
 import { processRazorpayBookingWebhook } from "./razorpay-webhook.js";
-import { buildBookingCommission, resolveBookingCategoryRef } from "./booking-commission.js";
+import {
+  buildBookingCommission,
+  buildCommissionRefundUpdate,
+  isCommissionPayable,
+  payableProviderEarnings,
+  resolveBookingCategoryRef
+} from "./booking-commission.js";
 
 const serverFile = fileURLToPath(import.meta.url);
 const serverDirectory = path.dirname(serverFile);
@@ -721,9 +727,10 @@ export async function requestProviderPayout(request) {
       .filter(item => ["REQUESTED", "APPROVED"].includes(item.data().status))
       .flatMap(item => Array.isArray(item.data().commissionIds) ? item.data().commissionIds : []));
     const commissions = commissionSnapshot.docs
-      .filter(item => item.data().status === "PENDING" && !reservedIds.has(item.id));
+      .filter(item => isCommissionPayable(item.data()) && !reservedIds.has(item.id));
     const commissionIds = commissions.map(item => item.id);
-    const totalAmount = commissions.reduce((total, item) => total + Number(item.data().providerAmount || 0), 0);
+    const totalAmount = commissions.reduce((total, item) =>
+      total + payableProviderEarnings(item.data()), 0);
     if (!commissionIds.length || !Number.isFinite(totalAmount) || totalAmount <= 0) {
       throw new ApiError("failed-precondition", "There is no available completed-booking balance to request.");
     }
@@ -1571,14 +1578,31 @@ export async function refundRazorpayPayment(request) {
   const { client } = getRazorpay();
   const transactionRef = db.doc(`transactions/${bookingId}`);
   const bookingRef = db.doc(`bookings/${bookingId}`);
-  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const initialPaymentSnapshot = await transactionRef.get();
+  if (!initialPaymentSnapshot.exists) {
+    throw new ApiError("not-found", "A refundable Razorpay payment was not found.");
+  }
+  const quotationId = initialPaymentSnapshot.data().quotationId;
+  const orderRef = quotationId
+    ? db.doc(`quotationPaymentOrders/${quotationId}`)
+    : db.doc(`paymentOrders/${bookingId}`);
+  const quotationPaymentRef = quotationId
+    ? db.doc(`quotationPayments/${quotationId}`) : null;
+  const quotationRef = quotationId
+    ? db.doc(`quotations/${quotationId}`) : null;
   const claim = await db.runTransaction(async transaction => {
-    const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+    const [paymentSnapshot, bookingSnapshot, orderSnapshot, commissionSnapshot, quotationPaymentSnapshot, quotationSnapshot] = await Promise.all([
       transaction.get(transactionRef),
       transaction.get(bookingRef),
-      transaction.get(orderRef)
+      transaction.get(orderRef),
+      transaction.get(commissionRef),
+      quotationPaymentRef ? transaction.get(quotationPaymentRef) : Promise.resolve(null),
+      quotationRef ? transaction.get(quotationRef) : Promise.resolve(null)
     ]);
-    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) {
+    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists
+      || (quotationPaymentRef
+        && (!quotationPaymentSnapshot?.exists || !quotationSnapshot?.exists))) {
       throw new ApiError("not-found", "A refundable Razorpay payment was not found.");
     }
     const payment = paymentSnapshot.data();
@@ -1595,8 +1619,13 @@ export async function refundRazorpayPayment(request) {
     }
     if (payment.paymentMethod !== "Online" || payment.gateway !== "razorpay"
       || payment.status !== "PAID" || !payment.razorpayPaymentId
-      || booking.paymentStatus !== "PAID" || order.status !== "VERIFIED") {
+      || booking.paymentStatus !== "PAID" || order.status !== "VERIFIED"
+      || (quotationPaymentRef && quotationPaymentSnapshot.data().status !== "PAID")) {
       throw new ApiError("failed-precondition", "Only a verified, unreimbursed Razorpay payment can be refunded.");
+    }
+    if (commissionSnapshot.exists
+      && commissionSnapshot.data().paymentId !== payment.razorpayPaymentId) {
+      throw new ApiError("failed-precondition", "The commission record does not match this payment.");
     }
     transaction.update(orderRef, {
       status: "REFUNDING",
@@ -1604,6 +1633,23 @@ export async function refundRazorpayPayment(request) {
       refundRequestedBy: adminUid,
       updatedAt: FieldValue.serverTimestamp()
     });
+    if (commissionSnapshot.exists) {
+      transaction.update(commissionRef, {
+        paymentStatus: "REFUND_PENDING",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    if (quotationPaymentRef) {
+      transaction.update(quotationPaymentRef, {
+        status: "REFUND_PENDING",
+        paymentStatus: "REFUND_PENDING",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      transaction.update(quotationRef, {
+        paymentStatus: "REFUND_PENDING",
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
     return {
       paymentId: payment.razorpayPaymentId,
       amountPaise: Math.round(Number(payment.amount) * 100),
@@ -1627,10 +1673,37 @@ export async function refundRazorpayPayment(request) {
   } catch (error) {
     if (error instanceof ApiError || error?.statusCode) {
       await db.runTransaction(async transaction => {
-        const orderSnapshot = await transaction.get(orderRef);
+        const [orderSnapshot, commissionSnapshot, quotationPaymentSnapshot, quotationSnapshot] = await Promise.all([
+          transaction.get(orderRef),
+          transaction.get(commissionRef),
+          quotationPaymentRef ? transaction.get(quotationPaymentRef) : Promise.resolve(null),
+          quotationRef ? transaction.get(quotationRef) : Promise.resolve(null)
+        ]);
         if (orderSnapshot.exists && orderSnapshot.data().status === "REFUNDING") {
           transaction.update(orderRef, {
             status: "VERIFIED",
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+        if (commissionSnapshot.exists
+          && commissionSnapshot.data().paymentStatus === "REFUND_PENDING") {
+          transaction.update(commissionRef, {
+            paymentStatus: "PAID",
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+        if (quotationPaymentSnapshot?.exists
+          && quotationPaymentSnapshot.data().status === "REFUND_PENDING") {
+          transaction.update(quotationPaymentRef, {
+            status: "PAID",
+            paymentStatus: "PAID",
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+        if (quotationSnapshot?.exists
+          && quotationSnapshot.data().paymentStatus === "REFUND_PENDING") {
+          transaction.update(quotationRef, {
+            paymentStatus: "PAID",
             updatedAt: FieldValue.serverTimestamp()
           });
         }
@@ -1650,13 +1723,20 @@ export async function refundRazorpayPayment(request) {
   let resultStatus;
   try {
     resultStatus = await db.runTransaction(async transaction => {
-      const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+      const [paymentSnapshot, bookingSnapshot, orderSnapshot, commissionSnapshot, quotationPaymentSnapshot, quotationSnapshot] = await Promise.all([
         transaction.get(transactionRef),
         transaction.get(bookingRef),
-        transaction.get(orderRef)
+        transaction.get(orderRef),
+        transaction.get(commissionRef),
+        quotationPaymentRef ? transaction.get(quotationPaymentRef) : Promise.resolve(null),
+        quotationRef ? transaction.get(quotationRef) : Promise.resolve(null)
       ]);
       if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) {
         throw new ApiError("not-found", "Payment records changed while the refund was processing.");
+      }
+      if (quotationPaymentRef
+        && (!quotationPaymentSnapshot?.exists || !quotationSnapshot?.exists)) {
+        throw new ApiError("not-found", "Quotation payment records changed while the refund was processing.");
       }
       const currentOrder = orderSnapshot.data();
       const currentPayment = paymentSnapshot.data();
@@ -1687,6 +1767,29 @@ export async function refundRazorpayPayment(request) {
         refundUpdatedAt: now,
         updatedAt: now
       });
+      if (quotationPaymentRef) {
+        transaction.update(quotationPaymentRef, {
+          status: apiStatus,
+          paymentStatus: apiStatus,
+          refundedAt: now,
+          updatedAt: now
+        });
+        transaction.update(quotationRef, {
+          paymentStatus: apiStatus,
+          updatedAt: now
+        });
+      }
+      if (commissionSnapshot.exists) {
+        const commission = commissionSnapshot.data();
+        const commissionPatch = buildCommissionRefundUpdate(commission, {
+          paymentStatus: apiStatus,
+          refundAmountPaise: claim.amountPaise,
+          serviceAmountPaise: claim.amountPaise,
+          refundId: refund.id,
+          updatedAt: now
+        });
+        transaction.update(commissionRef, commissionPatch);
+      }
       return apiStatus;
     });
   } catch (error) {
@@ -1768,24 +1871,40 @@ async function razorpayWebhook(request, response) {
   const transactionDocument = paymentQuery.docs[0];
   const transactionData = transactionDocument.data();
   const bookingId = transactionData.bookingId;
+  const quotationId = transactionData.quotationId;
   const bookingRef = db.doc(`bookings/${bookingId}`);
-  const orderRef = db.doc(`paymentOrders/${bookingId}`);
+  const orderRef = quotationId
+    ? db.doc(`quotationPaymentOrders/${quotationId}`)
+    : db.doc(`paymentOrders/${bookingId}`);
+  const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const quotationPaymentRef = quotationId
+    ? db.doc(`quotationPayments/${quotationId}`) : null;
+  const quotationRef = quotationId
+    ? db.doc(`quotations/${quotationId}`) : null;
+  const paymentAmountPaise = Math.round(Number(transactionData.amount) * 100);
   if (transactionData.gateway !== "razorpay"
     || transactionData.paymentMethod !== "Online"
-    || !Number.isSafeInteger(Number(refund.amount))) {
+    || !Number.isSafeInteger(Number(refund.amount))
+    || Number(refund.amount) < 1
+    || !Number.isSafeInteger(paymentAmountPaise)
+    || Number(refund.amount) > paymentAmountPaise) {
     response.status(400).send("Refund does not match an online Razorpay payment.");
     return;
   }
   const processed = event === "refund.processed";
-  const fullRefund = Number(refund.amount) === Math.round(Number(transactionData.amount) * 100);
+  const fullRefund = Number(refund.amount) === paymentAmountPaise;
   const status = processed ? fullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED" : "PAID";
   await db.runTransaction(async transaction => {
-    const [paymentSnapshot, bookingSnapshot, orderSnapshot] = await Promise.all([
+    const [paymentSnapshot, bookingSnapshot, orderSnapshot, commissionSnapshot, quotationPaymentSnapshot, quotationSnapshot] = await Promise.all([
       transaction.get(transactionDocument.ref),
       transaction.get(bookingRef),
-      transaction.get(orderRef)
+      transaction.get(orderRef),
+      transaction.get(commissionRef),
+      quotationPaymentRef ? transaction.get(quotationPaymentRef) : Promise.resolve(null),
+      quotationRef ? transaction.get(quotationRef) : Promise.resolve(null)
     ]);
-    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists) return;
+    if (!paymentSnapshot.exists || !bookingSnapshot.exists || !orderSnapshot.exists
+      || (quotationPaymentRef && (!quotationPaymentSnapshot?.exists || !quotationSnapshot?.exists))) return;
     const currentPayment = paymentSnapshot.data();
     const currentOrder = orderSnapshot.data();
     if (["REFUNDED", "PARTIALLY_REFUNDED"].includes(currentOrder.status)
@@ -1814,6 +1933,39 @@ async function razorpayWebhook(request, response) {
       updatedAt: now,
       refundId: refund.id
     });
+    if (quotationPaymentRef) {
+      transaction.update(quotationPaymentRef, {
+        status,
+        paymentStatus: status,
+        ...(processed ? { refundedAt: now } : {}),
+        updatedAt: now
+      });
+      transaction.update(quotationRef, {
+        paymentStatus: status,
+        updatedAt: now
+      });
+    }
+    if (commissionSnapshot.exists
+      && (!commissionSnapshot.data().paymentId
+        || commissionSnapshot.data().paymentId === paymentId)) {
+      const commission = commissionSnapshot.data();
+      if (processed) {
+        transaction.update(commissionRef, buildCommissionRefundUpdate(commission, {
+          paymentStatus: status,
+          refundAmountPaise: Number(refund.amount),
+          serviceAmountPaise: Math.round(Number(transactionData.amount) * 100),
+          refundId: refund.id,
+          updatedAt: now
+        }));
+      } else {
+        transaction.update(commissionRef, {
+          paymentStatus: "PAID",
+          refundId: FieldValue.delete(),
+          refundAmount: FieldValue.delete(),
+          updatedAt: now
+        });
+      }
+    }
   });
   response.status(200).send("Refund status recorded.");
 }

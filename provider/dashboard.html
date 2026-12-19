@@ -143,7 +143,8 @@
         const stats = [["Total bookings", bookings.length, "calendar"],
           ["Pending", bookings.filter(item => item.status === "PENDING").length, "clock"],
           ["Completed", bookings.filter(item => item.status === "COMPLETED").length, "circle-check"],
-          ["Earnings", money(commissions.reduce((total, item) => total + Number(item.providerAmount || 0), 0)), "wallet"]];
+          ["Earnings", money(commissions.reduce((total, item) => total + Math.max(0,
+            Number(item.providerEarnings ?? item.providerAmount ?? 0) - Number(item.providerEarningsReversal || 0)), 0)), "wallet"]];
         document.getElementById("stats").innerHTML = stats.map(item => `<article class="card stat-card"><div class="stat-card-head"><span class="muted">${item[0]}</span><span class="stat-icon"><i data-lucide="${item[2]}"></i></span></div><div class="stat-value">${item[1]}</div></article>`).join("");
         const now = new Date();
         const periods = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
@@ -151,7 +152,8 @@
         const values = periods.map(period => commissions.reduce((total, item) => {
           const created = item.createdAt?.toDate ? item.createdAt.toDate() : new Date(item.createdAt || 0);
           return created.getFullYear() === period.getFullYear() && created.getMonth() === period.getMonth()
-            ? total + Number(item.providerAmount || 0) : total;
+            ? total + Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0)
+              - Number(item.providerEarningsReversal || 0)) : total;
         }, 0));
         drawChart("earningsChart", labels, values, "Earnings");
         refreshIcons();

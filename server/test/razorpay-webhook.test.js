@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { processRazorpayBookingWebhook } from "../razorpay-webhook.js";
-import { buildBookingCommission } from "../booking-commission.js";
+import {
+  buildBookingCommission,
+  buildCommissionRefundUpdate,
+  isCommissionPayable,
+  payableProviderEarnings
+} from "../booking-commission.js";
 
 class MockFirestore {
   documents = new Map();
@@ -102,7 +107,7 @@ function setupFirestore() {
   return db;
 }
 
-function eventBody(event, status) {
+function eventBody(event, status, amount = 25000) {
   return {
     event,
     payload: {
@@ -110,7 +115,7 @@ function eventBody(event, status) {
         entity: {
           id: "pay_123",
           order_id: "order_123",
-          amount: 25000,
+          amount,
           currency: "INR",
           status
         }
@@ -136,7 +141,8 @@ test("records paid and captured events and acknowledges duplicate deliveries", a
   assert.equal(db.documents.get("transactions/BK123").providerEarnings, 225);
   assert.equal(db.documents.get("commissions/COMBK123").commissionPercentage, 10);
   assert.equal(db.documents.get("commissions/COMBK123").serviceCategory, "Electrical Services");
-  assert.equal(db.documents.get("commissions/COMBK123").commissionStatus, "PENDING");
+  assert.equal(db.documents.get("commissions/COMBK123").commissionStatus, "EARNED");
+  assert.equal(db.documents.get("commissions/COMBK123").status, "EARNED");
   assert.equal(db.documents.get("paymentOrders/BK123").status, "VERIFIED");
   assert.deepEqual(await processRazorpayBookingWebhook(input), { status: "duplicate" });
   assert.deepEqual(await processRazorpayBookingWebhook({
@@ -184,6 +190,90 @@ test("rounds fractional paise and keeps commission plus earnings equal to paymen
   assert.equal(Math.round((commission.commissionAmount + commission.providerEarnings) * 100), 10005);
 });
 
+test("records ₹150 commission as EARNED for a verified ₹1,500 payment", async () => {
+  const db = setupFirestore();
+  db.documents.get("paymentOrders/BK123").amountPaise = 150000;
+  db.documents.get("bookings/BK123").amount = 1500;
+  const result = await processRazorpayBookingWebhook({
+    db,
+    FieldValue: fieldValue,
+    body: eventBody("payment.captured", "captured", 150000),
+    eventId: "evt_1500_paid",
+    rawBody: Buffer.from("verified-1500")
+  });
+
+  assert.deepEqual(result, { status: "processed" });
+  const commission = db.documents.get("commissions/COMBK123");
+  assert.equal(commission.serviceAmount, 1500);
+  assert.equal(commission.commissionAmount, 150);
+  assert.equal(commission.providerEarnings, 1350);
+  assert.equal(commission.commissionStatus, "EARNED");
+  assert.equal(commission.status, "EARNED");
+});
+
+test("commission becomes REFUNDED with reversal and recovery after settlement", () => {
+  const commission = {
+    amount: 150,
+    providerAmount: 1350,
+    commissionAmount: 150,
+    providerEarnings: 1350,
+    commissionStatus: "PAID",
+    status: "PAID"
+  };
+  const update = buildCommissionRefundUpdate(commission, {
+    paymentStatus: "REFUNDED",
+    refundAmountPaise: 150000,
+    serviceAmountPaise: 150000,
+    refundId: "refund_1500",
+    updatedAt: new Date("2026-01-01T00:00:00.000Z")
+  });
+
+  assert.equal(update.commissionStatus, "REFUNDED");
+  assert.equal(update.status, "REFUNDED");
+  assert.equal(update.commissionReversalAmount, 150);
+  assert.equal(update.providerEarningsReversal, 1350);
+  assert.equal(update.providerRecoveryRequired, true);
+  assert.equal(update.providerRecoveryAmount, 1350);
+});
+
+test("partial refunds reverse commission proportionally without marking it fully refunded", () => {
+  const update = buildCommissionRefundUpdate({
+    amount: 150,
+    providerAmount: 1350,
+    commissionAmount: 150,
+    providerEarnings: 1350,
+    commissionStatus: "PAID",
+    status: "PAID"
+  }, {
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refundAmountPaise: 50000,
+    serviceAmountPaise: 150000,
+    refundId: "refund_partial",
+    updatedAt: new Date("2026-01-01T00:00:00.000Z")
+  });
+
+  assert.equal(update.paymentStatus, "PARTIALLY_REFUNDED");
+  assert.equal(update.commissionReversalAmount, 50);
+  assert.equal(update.providerEarningsReversal, 450);
+  assert.equal(update.commissionStatus, undefined);
+  assert.equal(update.providerRecoveryRequired, true);
+  assert.equal(update.providerRecoveryAmount, 450);
+});
+
+test("refund-pending and refunded commissions cannot be newly paid out", () => {
+  const earned = {
+    status: "EARNED",
+    commissionStatus: "EARNED",
+    paymentStatus: "PAID",
+    providerEarnings: 1350
+  };
+  assert.equal(isCommissionPayable(earned), true);
+  assert.equal(payableProviderEarnings(earned), 1350);
+  assert.equal(isCommissionPayable({ ...earned, paymentStatus: "REFUND_PENDING" }), false);
+  assert.equal(isCommissionPayable({ ...earned, commissionStatus: "REFUNDED" }), false);
+  assert.equal(payableProviderEarnings({ ...earned, providerEarningsReversal: 1350 }), 0);
+});
+
 test("records failed payment attempts without blocking retries", async () => {
   const db = setupFirestore();
   const result = await processRazorpayBookingWebhook({
@@ -197,6 +287,7 @@ test("records failed payment attempts without blocking retries", async () => {
   assert.equal(db.documents.get("bookings/BK123").paymentStatus, "PENDING");
   assert.equal(db.documents.get("bookings/BK123").lastPaymentAttemptStatus, "FAILED");
   assert.equal(db.documents.get("paymentOrders/BK123").paymentStatus, "FAILED");
+  assert.equal(db.documents.has("commissions/COMBK123"), false);
 });
 
 test("records commission atomically for a captured direct quotation payment", async () => {
