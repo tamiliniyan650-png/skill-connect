@@ -81,7 +81,7 @@ export function isCommissionPayable(commission) {
   }
   if (commission.commissionStatus === "PENDING" && commission.paymentStatus === "PAID") return true;
   return !commission.commissionStatus && commission.status === "PENDING"
-    && !commission.paymentStatus;
+    && commission.paymentStatus === "PAID";
 }
 
 export function payableProviderEarnings(commission) {

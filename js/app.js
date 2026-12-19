@@ -75,7 +75,7 @@ export function read(key){ try{return JSON.parse(localStorage.getItem(key)||"[]"
 export function write(key,value){ localStorage.setItem(key,JSON.stringify(value)); }
 export function statusBadge(status){
   const value=String(status).toLowerCase();
-  const cls=value.includes("complete")||value.includes("approved")||value.includes("accepted")||value==="earned"||value==="paid"?"success":value.includes("pending")||value.includes("progress")?"warning":"danger";
+  const cls=value.includes("complete")||value.includes("approved")||value.includes("accepted")||value==="earned"||value==="paid"?"success":value.includes("pending")||value.includes("progress")||value==="processing"?"warning":"danger";
   return `<span class="badge badge-${cls}">${status}</span>`;
 }
 export function initShell(role="Customer"){

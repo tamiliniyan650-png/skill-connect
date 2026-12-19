@@ -139,12 +139,38 @@
       }
       let bookings = [];
       let commissions = [];
+      let payouts = [];
+      const activePayoutStatuses = ["REQUESTED", "APPROVED", "PROCESSING"];
+      const commissionCanPay = item => {
+        if (["REFUND_PENDING", "REFUNDED"].includes(item.paymentStatus)
+          || item.commissionStatus === "REFUNDED" || item.status === "REFUNDED") return false;
+        if (item.commissionStatus === "EARNED") {
+          return ["PAID", "PARTIALLY_REFUNDED"].includes(item.paymentStatus);
+        }
+        if (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID") return true;
+        return !item.commissionStatus && item.status === "PENDING" && item.paymentStatus === "PAID";
+      };
       const renderStats = () => {
+        const reservedCommissionIds = new Set(payouts
+          .filter(item => activePayoutStatuses.includes(item.status))
+          .flatMap(item => Array.isArray(item.commissionIds) ? item.commissionIds : []));
+        const netEarnings = item => Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0)
+          - Number(item.providerEarningsReversal || 0));
+        const totalEarnings = commissions.reduce((total, item) => total + netEarnings(item), 0);
+        const availableBalance = commissions.filter(item =>
+          commissionCanPay(item) && !reservedCommissionIds.has(item.id))
+          .reduce((total, item) => total + netEarnings(item), 0);
+        const pendingWithdrawal = payouts.filter(item => activePayoutStatuses.includes(item.status))
+          .reduce((total, item) => total + Number(item.amount ?? item.totalAmount ?? 0), 0);
+        const totalPaid = payouts.filter(item => item.status === "PAID")
+          .reduce((total, item) => total + Number(item.amount ?? item.totalAmount ?? 0), 0);
         const stats = [["Total bookings", bookings.length, "calendar"],
           ["Pending", bookings.filter(item => item.status === "PENDING").length, "clock"],
           ["Completed", bookings.filter(item => item.status === "COMPLETED").length, "circle-check"],
-          ["Earnings", money(commissions.reduce((total, item) => total + Math.max(0,
-            Number(item.providerEarnings ?? item.providerAmount ?? 0) - Number(item.providerEarningsReversal || 0)), 0)), "wallet"]];
+          ["Total earnings", money(totalEarnings), "wallet"],
+          ["Available balance", money(availableBalance), "wallet"],
+          ["Pending withdrawal", money(pendingWithdrawal), "clock"],
+          ["Total paid", money(totalPaid), "circle-check"]];
         document.getElementById("stats").innerHTML = stats.map(item => `<article class="card stat-card"><div class="stat-card-head"><span class="muted">${item[0]}</span><span class="stat-icon"><i data-lucide="${item[2]}"></i></span></div><div class="stat-value">${item[1]}</div></article>`).join("");
         const now = new Date();
         const periods = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
@@ -168,6 +194,13 @@
       }, error => {
         console.error("Could not load provider commissions:", error);
         document.getElementById("providerVerificationMessage").textContent = "Earnings could not be loaded from Firestore.";
+      });
+      onSnapshot(query(collection(db, "payouts"), where("providerId", "==", session.uid)), snapshot => {
+        payouts = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+        renderStats();
+      }, error => {
+        console.error("Could not load provider payout summary:", error);
+        document.getElementById("providerVerificationMessage").textContent = "Payout balances could not be loaded from Firestore.";
       });
       refreshIcons();
     }

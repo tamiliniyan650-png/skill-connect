@@ -271,6 +271,8 @@ test("refund-pending and refunded commissions cannot be newly paid out", () => {
   assert.equal(payableProviderEarnings(earned), 1350);
   assert.equal(isCommissionPayable({ ...earned, paymentStatus: "REFUND_PENDING" }), false);
   assert.equal(isCommissionPayable({ ...earned, commissionStatus: "REFUNDED" }), false);
+  assert.equal(isCommissionPayable({ status: "PENDING" }), false);
+  assert.equal(isCommissionPayable({ status: "PENDING", paymentStatus: "PAID" }), true);
   assert.equal(payableProviderEarnings({ ...earned, providerEarningsReversal: 1350 }), 0);
 });
 

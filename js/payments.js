@@ -190,8 +190,12 @@ export async function activateFreeSubscription(planId) {
   return paymentApi("/api/subscriptions/free", { planId });
 }
 
-export async function createPayoutRequest(requestId, paymentMethod, paymentDetails) {
-  return paymentApi("/api/payouts/request", { requestId, paymentMethod, paymentDetails });
+export async function createPayoutRequest(requestId) {
+  return paymentApi("/api/payouts/request", { requestId });
+}
+
+export async function updateProviderPayout(payoutId, action, paymentDetails = {}) {
+  return paymentApi("/api/payouts/admin-action", { payoutId, action, ...paymentDetails });
 }
 
 async function openCheckout({ order, description, validStatuses, cancelledMessage, verify }) {

@@ -2,13 +2,14 @@ import { initShell, money, toast } from "./app.js";
 import { requireAdmin } from "./guards.js";
 import { db } from "./firebase-config.js";
 import {
-  collection, doc, onSnapshot, runTransaction, serverTimestamp
+  collection, onSnapshot
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { displayDate, errorMessage, escapeHtml, paginate, renderPager } from "./admin-ui.js";
+import { updateProviderPayout } from "./payments.js";
 
 const isPayoutPage = location.pathname.toLowerCase().endsWith("/payouts.html");
 const PAGE_SIZE = 10;
-const state = { commissions: [], payouts: [], page: 1 };
+const state = { commissions: [], payouts: [], providers: [], page: 1 };
 const $ = id => document.getElementById(id);
 
 function report(error, action) {
@@ -22,7 +23,7 @@ function report(error, action) {
 function statusBadge(status) {
   const value = String(status || "UNKNOWN");
   const kind = ["EARNED", "PAID", "APPROVED"].includes(value) ? "success"
-    : ["PENDING", "REQUESTED"].includes(value) ? "warning" : "danger";
+    : ["PENDING", "REQUESTED", "PROCESSING"].includes(value) ? "warning" : "danger";
   return `<span class="badge badge-${kind}">${escapeHtml(value)}</span>`;
 }
 
@@ -33,7 +34,7 @@ function canPayCommission(item) {
     return ["PAID", "PARTIALLY_REFUNDED"].includes(item.paymentStatus);
   }
   if (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID") return true;
-  return !item.commissionStatus && item.status === "PENDING" && !item.paymentStatus;
+  return !item.commissionStatus && item.status === "PENDING" && item.paymentStatus === "PAID";
 }
 
 function commissionStatus(item) {
@@ -95,114 +96,142 @@ function dateValue(value) {
 function renderPayouts() {
   const search = $("payoutSearch").value.trim().toLowerCase();
   const reservedIds = new Set(state.payouts
-    .filter(item => ["REQUESTED", "APPROVED"].includes(item.status))
+    .filter(item => ["REQUESTED", "APPROVED", "PROCESSING"].includes(item.status))
     .flatMap(item => Array.isArray(item.commissionIds) ? item.commissionIds : []));
   const providerIds = [...new Set(state.commissions
     .filter(item => canPayCommission(item) && payableProviderEarnings(item) > 0 && !reservedIds.has(item.id))
-    .map(item => item.providerId).filter(Boolean))]
-    .filter(id => !search || id.toLowerCase().includes(search)).sort();
-  $("payoutTable").innerHTML = providerIds.length ? `
-    <table><thead><tr><th>Provider ID</th><th>Available payable</th><th>Commission count</th></tr></thead>
-    <tbody>${providerIds.map(providerId => {
+    .map(item => item.providerId).filter(Boolean))].sort();
+  const providerInfo = providerId => {
+    const profile = state.providers.find(item => item.id === providerId) || {};
+    const commission = state.commissions.find(item => item.providerId === providerId) || {};
+    const name = profile.business || profile.name || commission.providerName || providerId;
+    const details = [profile.phone, profile.city].filter(Boolean).join(" · ");
+    return { name, details, search: `${providerId} ${name} ${profile.phone || ""} ${profile.city || ""}`.toLowerCase() };
+  };
+  const matchesProvider = providerId => !search || providerInfo(providerId).search.includes(search);
+  const visibleProviderIds = providerIds.filter(matchesProvider);
+  $("payoutTable").innerHTML = visibleProviderIds.length ? `
+    <table><thead><tr><th>Provider</th><th>Contact</th><th>Available payable</th><th>Commission count</th></tr></thead>
+    <tbody>${visibleProviderIds.map(providerId => {
       const pending = state.commissions.filter(item =>
         item.providerId === providerId && canPayCommission(item)
           && payableProviderEarnings(item) > 0 && !reservedIds.has(item.id));
       const total = pending.reduce((sum, item) => sum + payableProviderEarnings(item), 0);
-      return `<tr><td>${escapeHtml(providerId)}</td><td>${money(total)}</td><td>${pending.length}</td></tr>`;
-    }).join("")}</tbody></table>` : '<div class="empty-state">No provider payable balances found.</div>';
+      const info = providerInfo(providerId);
+      return `<tr><td>${escapeHtml(info.name)}<small class="table-subtext">${escapeHtml(providerId)}</small></td>
+        <td>${escapeHtml(info.details || "—")}</td><td>${money(total)}</td><td>${pending.length}</td></tr>`;
+    }).join("")}</tbody></table>` : providerIds.length
+      ? '<div class="empty-state">No payable provider balances match this search.</div>'
+      : '<div class="empty-state">No provider payable balances found.</div>';
 
-  const requests = state.payouts.filter(item => ["REQUESTED", "APPROVED"].includes(item.status))
-    .filter(item => !search || `${item.providerId} ${item.providerName || ""}`.toLowerCase().includes(search));
+  const requests = state.payouts.filter(item =>
+    ["REQUESTED", "APPROVED", "PROCESSING"].includes(item.status))
+    .filter(item => {
+      const info = providerInfo(item.providerId);
+      return !search || `${info.search} ${item.providerName || ""}`.toLowerCase().includes(search);
+    }).sort((a, b) => String(b.createdAt?.toDate?.() || b.createdAt || "")
+      .localeCompare(String(a.createdAt?.toDate?.() || a.createdAt || "")));
   $("payoutRequests").innerHTML = requests.length ? `
-    <table><thead><tr><th>Provider</th><th>Amount</th><th>Payment details</th><th>Requested</th><th>Action</th></tr></thead>
+    <table><thead><tr><th>Provider</th><th>Amount</th><th>Requested destination</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead>
     <tbody>${requests.map(item => {
       const details = item.paymentMethod === "UPI"
         ? `UPI: ${escapeHtml(item.paymentDetails?.upiId || "—")}`
         : `${escapeHtml(item.paymentDetails?.accountName || "—")} · ${escapeHtml(item.paymentDetails?.accountNumber || "—")} · ${escapeHtml(item.paymentDetails?.ifsc || "—")}`;
+      const info = providerInfo(item.providerId);
       const actions = item.status === "REQUESTED"
         ? `<button class="btn btn-sm btn-outline" type="button" data-payout-action="APPROVED" data-payout-id="${escapeHtml(item.id)}">Approve</button>
            <button class="btn btn-sm btn-danger" type="button" data-payout-action="REJECTED" data-payout-id="${escapeHtml(item.id)}">Reject</button>`
-        : `<button class="btn btn-sm btn-primary" type="button" data-payout-action="PAID" data-payout-id="${escapeHtml(item.id)}">Record external payout</button>`;
-      return `<tr><td>${escapeHtml(item.providerName || item.providerId)}<small class="table-subtext">${escapeHtml(item.providerId)}</small></td>
-        <td>${money(item.totalAmount)}</td><td>${details}</td><td>${escapeHtml(displayDate(item.createdAt))}</td><td>${actions}</td></tr>`;
+        : item.status === "APPROVED"
+          ? `<button class="btn btn-sm btn-primary" type="button" data-payout-action="PROCESSING" data-payout-id="${escapeHtml(item.id)}">Start processing</button>
+             <button class="btn btn-sm btn-danger" type="button" data-payout-action="REJECTED" data-payout-id="${escapeHtml(item.id)}">Reject</button>`
+          : `<button class="btn btn-sm btn-primary" type="button" data-payout-action="PAID" data-payout-id="${escapeHtml(item.id)}">Record external payout</button>
+             <button class="btn btn-sm btn-danger" type="button" data-payout-action="REJECTED" data-payout-id="${escapeHtml(item.id)}">Reject</button>`;
+      return `<tr><td>${escapeHtml(info.name)}<small class="table-subtext">${escapeHtml(item.providerId)}${info.details ? ` · ${escapeHtml(info.details)}` : ""}</small></td>
+        <td>${money(item.amount ?? item.totalAmount)}</td><td>${details}</td><td>${escapeHtml(displayDate(item.createdAt))}</td>
+        <td>${statusBadge(item.status)}</td><td class="action-cell">${actions}</td></tr>`;
     }).join("")}</tbody></table>`
     : '<div class="empty-state">No payout requests need review.</div>';
 
   $("payoutHistory").innerHTML = state.payouts.length ? `
-    <table><thead><tr><th>Payout ID</th><th>Provider</th><th>Amount</th><th>Status</th><th>Commission records</th><th>Recorded</th><th>Recorded by</th></tr></thead>
+    <table><thead><tr><th>Payout ID</th><th>Provider</th><th>Amount</th><th>Method</th><th>Transaction reference</th><th>Status</th><th>Payout date</th><th>Admin</th></tr></thead>
     <tbody>${state.payouts.slice().sort((a, b) => String(b.createdAt?.toDate?.() || b.createdAt || "")
-      .localeCompare(String(a.createdAt?.toDate?.() || a.createdAt || ""))).map(item => `
-      <tr><td>${escapeHtml(item.id)}</td><td>${escapeHtml(item.providerName || item.providerId || "—")}</td>
-      <td>${money(item.totalAmount)}</td><td>${statusBadge(item.status)}</td>
-      <td>${Array.isArray(item.commissionIds) ? item.commissionIds.length : 0}</td>
-      <td>${escapeHtml(displayDate(item.paidAt || item.createdAt))}</td><td>${escapeHtml(item.paidBy || "—")}</td></tr>`).join("")}</tbody></table>`
+      .localeCompare(String(a.createdAt?.toDate?.() || a.createdAt || ""))).map(item => {
+      const info = providerInfo(item.providerId);
+      return `<tr><td>${escapeHtml(item.id)}</td>
+        <td>${escapeHtml(info.name)}<small class="table-subtext">${escapeHtml(item.providerId)}</small></td>
+        <td>${money(item.amount ?? item.totalAmount)}</td><td>${escapeHtml(item.paymentMethod || "—")}</td>
+        <td>${escapeHtml(item.transactionReference || "—")}</td><td>${statusBadge(item.status)}</td>
+        <td>${escapeHtml(displayDate(item.payoutDate || item.paidAt || item.createdAt))}</td>
+        <td>${escapeHtml(item.adminId || item.paidBy || "—")}</td></tr>`;
+    }).join("")}</tbody></table>`
     : '<div class="empty-state">No payout records yet.</div>';
 }
 
-async function handlePayoutAction(button, session) {
+function openPayoutRecordDialog(payout) {
+  const dialog = $("payoutRecordDialog");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  $("payoutRecordId").value = payout.id;
+  $("payoutRecordAmount").value = Number(payout.amount ?? payout.totalAmount).toFixed(2);
+  const requestedMethod = payout.paymentMethod === "BANK" ? "BANK" : "UPI";
+  $("payoutRecordMethod").value = requestedMethod;
+  for (const option of $("payoutRecordMethod").options) {
+    option.disabled = option.value !== requestedMethod;
+  }
+  $("payoutTransactionReference").value = "";
+  $("payoutDate").value = today;
+  const destination = payout.paymentMethod === "BANK"
+    ? `${payout.paymentDetails?.accountName || ""} · ${payout.paymentDetails?.accountNumber || ""} · ${payout.paymentDetails?.ifsc || ""}`
+    : payout.paymentDetails?.upiId || "";
+  $("payoutRecipientDetails").textContent = `${payout.providerName || payout.providerId} · ${payout.providerId} · ${destination}`;
+  $("payoutRecordError").textContent = "";
+  dialog.showModal();
+}
+
+async function handlePayoutAction(button) {
   const payout = state.payouts.find(item => item.id === button.dataset.payoutId);
   const action = button.dataset.payoutAction;
-  if (!payout || !["APPROVED", "REJECTED", "PAID"].includes(action)) return;
-  if (action === "PAID" && !window.confirm(
-    `Confirm that ${money(payout.totalAmount)} was transferred externally to ${payout.providerName || payout.providerId}?`
-  )) return;
+  if (!payout || !["APPROVED", "REJECTED", "PROCESSING", "PAID"].includes(action)) return;
+  if (action === "PAID") {
+    openPayoutRecordDialog(payout);
+    return;
+  }
   button.disabled = true;
   try {
-    await runTransaction(db, async transaction => {
-      const payoutRef = doc(db, "payouts", payout.id);
-      const currentPayout = await transaction.get(payoutRef);
-      if (!currentPayout.exists() || !["REQUESTED", "APPROVED"].includes(currentPayout.data().status)) {
-        throw new Error("This payout request has already changed. Refresh and retry.");
-      }
-      if (action !== "PAID") {
-        transaction.update(payoutRef, {
-          status: action,
-          reviewedBy: session.uid,
-          updatedAt: serverTimestamp()
-        });
-        return;
-      }
-      if (currentPayout.data().status !== "APPROVED") {
-        throw new Error("Approve the payout request before recording the external transfer.");
-      }
-      const commissionIds = currentPayout.data().commissionIds;
-      if (!Array.isArray(commissionIds) || !commissionIds.length || commissionIds.length > 400) {
-        throw new Error("This payout has no valid commission allocation.");
-      }
-      const currentCommissions = await Promise.all(commissionIds.map(id =>
-        transaction.get(doc(db, "commissions", id))));
-      if (currentCommissions.some(item => !item.exists()
-        || !canPayCommission(item.data())
-        || item.data().providerId !== currentPayout.data().providerId)) {
-        throw new Error("One or more commission records changed. Refresh before recording payment.");
-      }
-      const actualTotal = currentCommissions.reduce((sum, item) =>
-        sum + payableProviderEarnings(item.data()), 0);
-      if (Math.abs(actualTotal - Number(currentPayout.data().totalAmount)) > 0.01) {
-        throw new Error("The payout amount no longer matches its commission allocation.");
-      }
-      const paidAt = serverTimestamp();
-      transaction.update(payoutRef, {
-        status: "PAID",
-        method: "External",
-        paidAt,
-        paidBy: session.uid,
-        updatedAt: paidAt
-      });
-      commissionIds.forEach(id => transaction.update(doc(db, "commissions", id), {
-        status: "PAID",
-        commissionStatus: "PAID",
-        payoutId: payout.id,
-        updatedAt: paidAt
-      }));
-    });
-    $("financeMessage").textContent = action === "PAID"
-      ? "Payout recorded. No funds were transferred by SkillConnect."
+    await updateProviderPayout(payout.id, action);
+    $("financeMessage").textContent = action === "PROCESSING"
+      ? "Payout marked as processing. Confirm the external transfer before recording it as paid."
       : `Payout request ${action.toLowerCase()}.`;
     $("financeMessage").classList.remove("is-error");
     toast($("financeMessage").textContent, "success");
   } catch (error) {
     report(error, "process payout request");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function recordPayout(event) {
+  event.preventDefault();
+  const button = $("submitPayoutRecord");
+  button.disabled = true;
+  $("payoutRecordError").textContent = "";
+  try {
+    const payoutId = $("payoutRecordId").value;
+    await updateProviderPayout(payoutId, "PAID", {
+      amount: Number($("payoutRecordAmount").value),
+      paymentMethod: $("payoutRecordMethod").value,
+      transactionReference: $("payoutTransactionReference").value.trim(),
+      payoutDate: $("payoutDate").value
+    });
+    $("payoutRecordDialog").close();
+    $("financeMessage").textContent = "Payout recorded as paid. No funds were transferred by SkillConnect.";
+    $("financeMessage").classList.remove("is-error");
+    toast($("financeMessage").textContent, "success");
+  } catch (error) {
+    console.error("Could not record provider payout:", error);
+    $("payoutRecordError").textContent = errorMessage(error, "record payout");
+  } finally {
     button.disabled = false;
   }
 }
@@ -218,8 +247,15 @@ if (session) {
       $("payoutSearch").oninput = renderPayouts;
       $("payoutRequests").onclick = event => {
         const button = event.target.closest("[data-payout-action]");
-        if (button) handlePayoutAction(button, session);
+        if (button) handlePayoutAction(button);
       };
+      $("payoutRecordForm").addEventListener("submit", recordPayout);
+      $("closePayoutDialog").addEventListener("click", () => $("payoutRecordDialog").close());
+      $("cancelPayoutRecord").addEventListener("click", () => $("payoutRecordDialog").close());
+      onSnapshot(collection(db, "providers"), snapshot => {
+        state.providers = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+        renderPayouts();
+      }, error => report(error, "load provider details"));
     } else {
       for (const id of ["commissionSearch", "commissionStatus", "commissionCategory", "commissionFrom", "commissionTo"]) {
         $(id).addEventListener(id === "commissionSearch" ? "input" : "change", () => {

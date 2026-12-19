@@ -18,11 +18,26 @@
   <main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu aria-label="Menu">☰</button><strong>Payout management</strong><button class="icon-button" data-signout>Sign out</button></header>
     <section class="dashboard-content"><div class="module-heading"><div><h1>Provider payouts</h1><p class="muted">Review payable balances and record payouts processed outside SkillConnect.</p></div></div>
       <div class="module-note"><strong>No payout processor is connected.</strong> Recording a payout here is an administrative ledger entry only; confirm the transfer was completed externally first.</div>
-      <div class="module-toolbar"><label class="sr-only" for="payoutSearch">Search providers</label><input class="input" id="payoutSearch" type="search" placeholder="Search provider ID"></div>
+      <div class="module-toolbar"><label class="sr-only" for="payoutSearch">Search providers</label><input class="input" id="payoutSearch" type="search" placeholder="Search provider, ID, phone, or business"></div>
       <p class="module-message" id="financeMessage" role="status">Connecting to Firestore…</p>
-      <h2>Pending balances</h2><article class="card table-wrap"><div class="card-body" id="payoutTable"></div></article>
+      <h2>Available payable balances</h2><article class="card table-wrap"><div class="card-body" id="payoutTable"></div></article>
       <h2 style="margin-top:28px">Payout requests</h2><article class="card table-wrap"><div class="card-body" id="payoutRequests"></div></article>
       <h2 style="margin-top:28px">Payout history</h2><article class="card table-wrap"><div class="card-body" id="payoutHistory"></div></article>
     </section>
   </main>
-</div><script type="module" src="../js/admin-finance.js"></script></body></html>
+</div>
+<dialog class="module-dialog" id="payoutRecordDialog" aria-labelledby="payoutRecordTitle">
+  <div class="dialog-heading"><h2 id="payoutRecordTitle">Record external payout</h2><button class="icon-button" id="closePayoutDialog" type="button" aria-label="Close payout form">×</button></div>
+  <p class="muted" id="payoutRecipientDetails"></p>
+  <p class="module-note">Only continue after confirming the transfer succeeded outside SkillConnect.</p>
+  <form id="payoutRecordForm">
+    <input id="payoutRecordId" type="hidden">
+    <label for="payoutRecordAmount">Payout amount (₹)</label><input class="input" id="payoutRecordAmount" type="number" min="0.01" step="0.01" required>
+    <label for="payoutRecordMethod">Payment method</label><select class="input" id="payoutRecordMethod" required><option value="UPI">UPI</option><option value="BANK">Bank transfer</option></select>
+    <label for="payoutTransactionReference">Transaction reference</label><input class="input" id="payoutTransactionReference" maxlength="120" autocomplete="off" required>
+    <label for="payoutDate">Payout date</label><input class="input" id="payoutDate" type="date" required>
+    <p class="module-form-error" id="payoutRecordError" role="alert"></p>
+    <div class="dialog-actions"><button class="btn btn-outline" id="cancelPayoutRecord" type="button">Cancel</button><button class="btn btn-primary" id="submitPayoutRecord" type="submit">Confirm payout paid</button></div>
+  </form>
+</dialog>
+<script type="module" src="../js/admin-finance.js"></script></body></html>

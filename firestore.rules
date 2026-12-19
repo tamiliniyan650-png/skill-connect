@@ -27,6 +27,32 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/providers/$(uid)).data.verificationStatus == 'verified';
     }
 
+    function validProviderPayoutSettings(uid, data) {
+      return data.keys().hasOnly([
+          'providerId', 'paymentMethod', 'upiId', 'accountName',
+          'accountNumber', 'ifsc', 'updatedAt'
+        ])
+        && data.providerId == uid
+        && data.updatedAt == request.time
+        && ((data.paymentMethod == 'UPI'
+            && data.keys().hasAll(['upiId'])
+            && data.keys().hasOnly(['providerId', 'paymentMethod', 'upiId', 'updatedAt'])
+            && data.upiId is string
+            && data.upiId.matches('^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,50}$'))
+          || (data.paymentMethod == 'BANK'
+            && data.keys().hasAll(['accountName', 'accountNumber', 'ifsc'])
+            && data.keys().hasOnly([
+              'providerId', 'paymentMethod', 'accountName', 'accountNumber', 'ifsc', 'updatedAt'
+            ])
+            && data.accountName is string
+            && data.accountName.size() >= 2
+            && data.accountName.size() <= 100
+            && data.accountNumber is string
+            && data.accountNumber.matches('^[0-9]{6,34}$')
+            && data.ifsc is string
+            && data.ifsc.matches('^[A-Z]{4}0[A-Z0-9]{6}$')));
+    }
+
     function weekdayForDate(dateValue) {
       let parts = dateValue.split('-');
       let year = int(parts[0]);
@@ -1144,24 +1170,29 @@ service cloud.firestore {
             || resource.data.providerId == request.auth.uid));
       allow list: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
       allow create: if false;
-      allow update: if admin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'commissionStatus', 'payoutId', 'updatedAt'
-        ])
-        && request.resource.data.status == 'PAID'
-        && request.resource.data.commissionStatus == 'PAID'
-        && (resource.data.commissionStatus in ['EARNED', 'PENDING']
-          || (!resource.data.keys().hasAny(['commissionStatus'])
-            && resource.data.status == 'PENDING'))
-        && (!resource.data.keys().hasAny(['paymentStatus'])
-          || resource.data.paymentStatus in ['PAID', 'PARTIALLY_REFUNDED'])
-        && request.resource.data.updatedAt == request.time;
+      allow update: if false;
       allow delete: if false;
     }
 
     match /payouts/{id} {
       allow read: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
-      allow write: if admin();
+      allow create, update, delete: if false;
+    }
+
+    match /providerPayoutSettings/{uid} {
+      allow get: if own(uid);
+      allow list: if false;
+      allow create, update: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+        && providerApproved(uid)
+        && validProviderPayoutSettings(uid, request.resource.data);
+      allow delete: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+        && providerApproved(uid);
+    }
+
+    match /payoutTransactionReferences/{id} {
+      allow read, write: if false;
     }
 
     match /subscriptionPlans/{id} {

@@ -1,38 +1,283 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Earnings</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a><a href="earnings.html" class="active"><i data-lucide="wallet"></i><span>Earnings</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Earnings</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1>Earnings & payouts</h1><div class="stat-grid" id="earnings"></div><article class="card" style="margin-top:24px"><div class="card-body table-wrap" id="commissionTable"></div></article></section></main></div>
-<script type="module">
-import { initShell, money, statusBadge, refreshIcons } from "../js/app.js";
-import { requireAuth } from "../js/guards.js";
-import { db } from "../js/firebase-config.js";
-import { collection, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-const session = requireAuth(["Service Provider"]);
-if (session) {
-  initShell("Service Provider");
-  const table = document.getElementById("commissionTable");
-  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[char]);
-  onSnapshot(query(collection(db, "commissions"), where("providerId", "==", session.uid)), snapshot => {
-    const commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
-    const gross = commissions.reduce((sum, item) => sum + Number(item.providerAmount || 0) + Number(item.amount || 0), 0);
-    const pending = commissions.filter(item =>
-      ["EARNED", "PENDING"].includes(item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
-        ? "EARNED" : item.commissionStatus || item.status)
-      && !["REFUND_PENDING", "REFUNDED"].includes(item.paymentStatus))
-      .reduce((sum, item) => sum + Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0)
-        - Number(item.providerEarningsReversal || 0)), 0);
-    const deduction = commissions.reduce((sum, item) => sum + Math.max(0,
-      Number(item.commissionAmount ?? item.amount ?? 0) - Number(item.commissionReversalAmount || 0)), 0);
-    document.getElementById("earnings").innerHTML = [["Gross booking value", gross], ["Pending payout", pending], ["Commission deducted", deduction]]
-      .map(item => `<article class="card stat-card"><div class="muted">${item[0]}</div><div class="stat-value">${money(item[1])}</div></article>`).join("");
-    table.innerHTML = commissions.length ? `<table><thead><tr><th>Booking</th><th>Gross</th><th>Commission</th><th>Payable</th><th>Status</th></tr></thead><tbody>${commissions.map(item => {
-      const commissionStatus = item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
-        ? "EARNED" : item.commissionStatus || item.status;
-      return `<tr><td>${esc(item.bookingId)}</td><td>${money(item.serviceAmount ?? Number(item.providerAmount || 0) + Number(item.amount || 0))}</td><td>${money(Math.max(0, Number(item.commissionAmount ?? item.amount ?? 0) - Number(item.commissionReversalAmount || 0)))}</td><td>${money(Math.max(0, Number(item.providerEarnings ?? item.providerAmount ?? 0) - Number(item.providerEarningsReversal || 0))}</td><td>${statusBadge(commissionStatus)}</td></tr>`;
-    }).join("")}</tbody></table>` : '<div class="empty-state">No earnings records yet.</div>';
-    refreshIcons();
-  }, error => {
-    console.error("Could not load earnings:", error);
-    table.innerHTML = '<div class="empty-state">Earnings could not be loaded from Firestore. Confirm your sign-in and security rules.</div>';
-  });
-}
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Earnings & payouts | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a href="earnings.html" class="active"><i data-lucide="wallet"></i><span>Earnings & payouts</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar">
+        <button class="icon-button" data-menu aria-label="Menu"><i data-lucide="menu"></i></button>
+        <strong>Earnings & payouts</strong>
+        <button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button>
+      </header>
+      <section class="dashboard-content">
+        <h1>Earnings & payouts</h1>
+        <div class="stat-grid" id="earnings" aria-live="polite"></div>
+        <article class="card" style="margin-top:24px">
+          <div class="card-body">
+            <h2>Request a withdrawal</h2>
+            <p class="muted">Minimum withdrawal: <strong id="minimumWithdrawal">₹500</strong>. Requests include your full available balance. Transfers are made manually by SkillConnect administrators; no automatic payout service is connected.</p>
+            <p id="payoutMessage" class="module-message" role="status" aria-live="polite"></p>
+            <button class="btn btn-primary" id="requestPayout" type="button" disabled>Request available balance</button>
+          </div>
+        </article>
+        <article class="card" style="margin-top:24px">
+          <div class="card-body">
+            <h2>Payout details</h2>
+            <p class="muted">Only you can view and update these details. They are copied to a payout request for the administrator to process.</p>
+            <form id="payoutDetailsForm" class="form-grid">
+              <div class="field">
+                <label for="payoutMethod">Preferred method</label>
+                <select class="input" id="payoutMethod" required>
+                  <option value="UPI">UPI</option>
+                  <option value="BANK">Bank account</option>
+                </select>
+              </div>
+              <div class="field" id="upiFields">
+                <label for="upiId">UPI ID</label>
+                <input class="input" id="upiId" autocomplete="off" maxlength="153" placeholder="name@bank">
+              </div>
+              <div class="field full" id="bankFields" hidden>
+                <div class="form-grid">
+                  <div class="field"><label for="accountName">Account holder name</label><input class="input" id="accountName" maxlength="100" autocomplete="name"></div>
+                  <div class="field"><label for="accountNumber">Account number</label><input class="input" id="accountNumber" inputmode="numeric" maxlength="34" autocomplete="off"></div>
+                  <div class="field"><label for="ifsc">IFSC</label><input class="input" id="ifsc" maxlength="11" autocapitalize="characters" autocomplete="off"></div>
+                </div>
+              </div>
+              <div class="field full"><button class="btn btn-outline" id="savePayoutDetails" type="submit">Save payout details</button></div>
+            </form>
+          </div>
+        </article>
+        <article class="card" style="margin-top:24px">
+          <div class="card-body">
+            <h2>Payout history</h2>
+            <div class="table-wrap" id="payoutHistory"></div>
+          </div>
+        </article>
+        <article class="card" style="margin-top:24px">
+          <div class="card-body">
+            <h2>Commission and earnings ledger</h2>
+            <div class="table-wrap" id="commissionTable"></div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, money, statusBadge, refreshIcons } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import { db } from "../js/firebase-config.js";
+    import { createPayoutRequest } from "../js/payments.js";
+    import {
+      collection, doc, onSnapshot, query, serverTimestamp, setDoc, where
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const MINIMUM_WITHDRAWAL = 500;
+    const ACTIVE_PAYOUT_STATUSES = ["REQUESTED", "APPROVED", "PROCESSING"];
+    const session = requireAuth(["Service Provider"]);
+    const $ = id => document.getElementById(id);
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+    const amountDate = value => {
+      const date = value?.toDate ? value.toDate() : new Date(value || 0);
+      return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString();
+    };
+    const netEarnings = item => Math.max(0, Math.round((
+      Number(item.providerEarnings ?? item.providerAmount ?? 0)
+      - Number(item.providerEarningsReversal || 0)
+    ) * 100) / 100);
+    const canRequestCommission = item => {
+      if (["REFUND_PENDING", "REFUNDED"].includes(item.paymentStatus)
+        || item.commissionStatus === "REFUNDED" || item.status === "REFUNDED") return false;
+      if (item.commissionStatus === "EARNED") {
+        return ["PAID", "PARTIALLY_REFUNDED"].includes(item.paymentStatus);
+      }
+      if (item.commissionStatus === "PENDING" && item.paymentStatus === "PAID") return true;
+      return !item.commissionStatus && item.status === "PENDING" && item.paymentStatus === "PAID";
+    };
+
+    if (session) {
+      initShell("Service Provider");
+      $("minimumWithdrawal").textContent = money(MINIMUM_WITHDRAWAL);
+      let commissions = [];
+      let payouts = [];
+      let settings = null;
+      let isSavingSettings = false;
+      const showMessage = (message, isError = false) => {
+        $("payoutMessage").textContent = message;
+        $("payoutMessage").classList.toggle("is-error", isError);
+      };
+      const payoutDetailsAreSaved = () => {
+        if (!settings || settings.paymentMethod !== $("payoutMethod").value) return false;
+        if (settings.paymentMethod === "UPI") return settings.upiId === $("upiId").value.trim();
+        return settings.accountName === $("accountName").value.trim()
+          && settings.accountNumber === $("accountNumber").value.replace(/\s/g, "")
+          && settings.ifsc === $("ifsc").value.trim().toUpperCase();
+      };
+      const renderPayoutHistory = () => {
+        const rows = payouts.slice().sort((a, b) =>
+          String(b.createdAt?.toDate?.() || b.createdAt || "")
+            .localeCompare(String(a.createdAt?.toDate?.() || a.createdAt || "")));
+        $("payoutHistory").innerHTML = rows.length ? `
+          <table><thead><tr><th>Date</th><th>Payout ID</th><th>Amount</th><th>Method</th><th>Status</th><th>Transaction reference</th></tr></thead>
+          <tbody>${rows.map(item => `<tr><td>${escapeHtml(amountDate(item.payoutDate || item.paidAt || item.createdAt))}</td>
+            <td>${escapeHtml(item.id)}</td><td>${money(item.amount ?? item.totalAmount)}</td>
+            <td>${escapeHtml(item.paymentMethod || "—")}</td><td>${statusBadge(item.status)}</td>
+            <td>${escapeHtml(item.transactionReference || "—")}</td></tr>`).join("")}</tbody></table>`
+          : '<div class="empty-state">No payout requests or transfers yet.</div>';
+      };
+      const renderEarnings = () => {
+        const reservedCommissionIds = new Set(payouts
+          .filter(item => ACTIVE_PAYOUT_STATUSES.includes(item.status))
+          .flatMap(item => Array.isArray(item.commissionIds) ? item.commissionIds : []));
+        const totalEarnings = commissions.reduce((sum, item) => sum + netEarnings(item), 0);
+        const available = commissions.filter(item =>
+          canRequestCommission(item) && !reservedCommissionIds.has(item.id))
+          .reduce((sum, item) => sum + netEarnings(item), 0);
+        const pendingWithdrawal = payouts.filter(item => ACTIVE_PAYOUT_STATUSES.includes(item.status))
+          .reduce((sum, item) => sum + Number(item.amount ?? item.totalAmount ?? 0), 0);
+        const totalPaid = payouts.filter(item => item.status === "PAID")
+          .reduce((sum, item) => sum + Number(item.amount ?? item.totalAmount ?? 0), 0);
+        const payoutDetailsSaved = payoutDetailsAreSaved();
+        $("earnings").innerHTML = [
+          ["Total earnings", totalEarnings],
+          ["Available balance", available],
+          ["Pending withdrawal", pendingWithdrawal],
+          ["Total paid", totalPaid]
+        ].map(item => `<article class="card stat-card"><div class="muted">${item[0]}</div><div class="stat-value">${money(item[1])}</div></article>`).join("");
+        const requestButton = $("requestPayout");
+        requestButton.disabled = isSavingSettings || available < MINIMUM_WITHDRAWAL || !payoutDetailsSaved;
+        requestButton.textContent = !payoutDetailsSaved
+          ? "Save payout details to withdraw"
+          : available < MINIMUM_WITHDRAWAL
+            ? `Minimum withdrawal is ${money(MINIMUM_WITHDRAWAL)}`
+            : `Request ${money(available)}`;
+        $("commissionTable").innerHTML = commissions.length ? `
+          <table><thead><tr><th>Booking</th><th>Service amount</th><th>Commission</th><th>Provider earnings</th><th>Commission status</th></tr></thead>
+          <tbody>${commissions.map(item => {
+            const commissionStatus = item.commissionStatus === "PENDING" && item.paymentStatus === "PAID"
+              ? "EARNED" : item.commissionStatus || item.status;
+            return `<tr><td>${escapeHtml(item.bookingId)}</td>
+              <td>${money(item.serviceAmount ?? Number(item.providerAmount || 0) + Number(item.amount || 0))}</td>
+              <td>${money(Math.max(0, Number(item.commissionAmount ?? item.amount ?? 0)
+                - Number(item.commissionReversalAmount || 0)))}</td>
+              <td>${money(netEarnings(item))}</td><td>${statusBadge(commissionStatus)}</td></tr>`;
+          }).join("")}</tbody></table>`
+          : '<div class="empty-state">No earnings records yet.</div>';
+        renderPayoutHistory();
+        refreshIcons();
+      };
+      const renderPayoutMethod = () => {
+        const isBank = $("payoutMethod").value === "BANK";
+        $("bankFields").hidden = !isBank;
+        $("upiFields").hidden = isBank;
+        $("accountName").required = isBank;
+        $("accountNumber").required = isBank;
+        $("ifsc").required = isBank;
+        $("upiId").required = !isBank;
+      };
+      $("payoutMethod").addEventListener("change", () => {
+        renderPayoutMethod();
+        renderEarnings();
+      });
+      for (const id of ["upiId", "accountName", "accountNumber", "ifsc"]) {
+        $(id).addEventListener("input", renderEarnings);
+      }
+      $("payoutDetailsForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = $("savePayoutDetails");
+        button.disabled = true;
+        isSavingSettings = true;
+        renderEarnings();
+        const paymentMethod = $("payoutMethod").value;
+        const data = paymentMethod === "UPI"
+          ? { providerId: session.uid, paymentMethod, upiId: $("upiId").value.trim(), updatedAt: serverTimestamp() }
+          : {
+              providerId: session.uid,
+              paymentMethod,
+              accountName: $("accountName").value.trim(),
+              accountNumber: $("accountNumber").value.replace(/\s/g, ""),
+              ifsc: $("ifsc").value.trim().toUpperCase(),
+              updatedAt: serverTimestamp()
+            };
+        try {
+          await setDoc(doc(db, "providerPayoutSettings", session.uid), data);
+          settings = { ...data, updatedAt: new Date() };
+          showMessage("Payout details saved securely.");
+        } catch (error) {
+          console.error("Could not save payout details:", error);
+          showMessage("Payout details could not be saved. Check the information and try again.", true);
+        } finally {
+          isSavingSettings = false;
+          button.disabled = false;
+          renderEarnings();
+        }
+      });
+      $("requestPayout").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        if (button.disabled || !payoutDetailsAreSaved()) return;
+        button.disabled = true;
+        showMessage("Submitting your full available balance for withdrawal…");
+        try {
+          const requestId = `PAY_${crypto.randomUUID().replace(/-/g, "")}`;
+          const result = await createPayoutRequest(requestId);
+          showMessage(`Withdrawal request ${result.id} submitted for ${money(result.amount)}.`);
+        } catch (error) {
+          console.error("Could not submit payout request:", error);
+          showMessage(error.message || "The withdrawal request could not be submitted.", true);
+        } finally {
+          renderEarnings();
+        }
+      });
+      onSnapshot(query(collection(db, "commissions"), where("providerId", "==", session.uid)), snapshot => {
+        commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+        renderEarnings();
+      }, error => {
+        console.error("Could not load provider commissions:", error);
+        showMessage("Earnings could not be loaded from Firestore.", true);
+      });
+      onSnapshot(query(collection(db, "payouts"), where("providerId", "==", session.uid)), snapshot => {
+        payouts = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+        renderEarnings();
+      }, error => {
+        console.error("Could not load provider payouts:", error);
+        showMessage("Payout history could not be loaded from Firestore.", true);
+      });
+      onSnapshot(doc(db, "providerPayoutSettings", session.uid), snapshot => {
+        settings = snapshot.exists() ? snapshot.data() : null;
+        if (settings) {
+          $("payoutMethod").value = settings.paymentMethod;
+          $("upiId").value = settings.upiId || "";
+          $("accountName").value = settings.accountName || "";
+          $("accountNumber").value = settings.accountNumber || "";
+          $("ifsc").value = settings.ifsc || "";
+        }
+        renderPayoutMethod();
+        renderEarnings();
+      }, error => {
+        console.error("Could not load payout details:", error);
+        showMessage("Payout details could not be loaded from Firestore.", true);
+      });
+      renderPayoutMethod();
+      renderEarnings();
+    }
+  </script>
+</body>
+</html>

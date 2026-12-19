@@ -161,7 +161,7 @@ test("commission records are backend-created, immutable, and visible to provider
   await assertFails(updateDoc(doc(adminDb, "commissions", commissionId), {
     commissionAmount: 1
   }));
-  await assertSucceeds(updateDoc(doc(adminDb, "commissions", commissionId), {
+  await assertFails(updateDoc(doc(adminDb, "commissions", commissionId), {
     status: "PAID",
     commissionStatus: "PAID",
     payoutId: "payout-1",
@@ -180,6 +180,45 @@ test("commission records are backend-created, immutable, and visible to provider
     commissionStatus: "PAID",
     payoutId: "payout-2",
     updatedAt: serverTimestamp()
+  }));
+});
+
+test("providers can manage private payout details but payout records are server-managed", async () => {
+  const fixture = await seedRecords();
+  const adminId = `payout-admin-${fixtureNumber}`;
+  const adminDb = testEnvironment.authenticatedContext(adminId).firestore();
+  const payoutId = `payout-${fixtureNumber}`;
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, "users", fixture.providerId), { role: "Service Provider" }),
+      setDoc(doc(db, "users", adminId), { role: "admin" })
+    ]);
+  });
+
+  const settingsRef = doc(fixture.providerDb, "providerPayoutSettings", fixture.providerId);
+  await assertSucceeds(setDoc(settingsRef, {
+    providerId: fixture.providerId,
+    paymentMethod: "UPI",
+    upiId: "provider@bank",
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(adminDb, "providerPayoutSettings", fixture.providerId)));
+  await assertFails(setDoc(doc(fixture.providerDb, "providerPayoutSettings", fixture.providerId), {
+    providerId: fixture.providerId,
+    paymentMethod: "UPI",
+    upiId: "invalid",
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(fixture.providerDb, "payouts", payoutId), {
+    providerId: fixture.providerId,
+    amount: 500,
+    status: "PAID"
+  }));
+  await assertFails(setDoc(doc(adminDb, "payouts", payoutId), {
+    providerId: fixture.providerId,
+    amount: 500,
+    status: "PAID"
   }));
 });
 

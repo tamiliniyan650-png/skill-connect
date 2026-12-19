@@ -15,10 +15,12 @@ import { processRazorpayBookingWebhook } from "./razorpay-webhook.js";
 import {
   buildBookingCommission,
   buildCommissionRefundUpdate,
-  isCommissionPayable,
-  payableProviderEarnings,
   resolveBookingCategoryRef
 } from "./booking-commission.js";
+import {
+  requestProviderPayout as createProviderPayoutRequest,
+  updateProviderPayout as applyProviderPayoutAction
+} from "./provider-payouts.js";
 
 const serverFile = fileURLToPath(import.meta.url);
 const serverDirectory = path.dirname(serverFile);
@@ -687,74 +689,36 @@ export async function requestProviderPayout(request) {
   const userId = requireUser(request);
   const provider = await requireVerifiedProvider(userId);
   const requestId = requireModuleId(request.body?.requestId, "payout request ID", 16);
-  const paymentMethod = String(request.body?.paymentMethod || "");
-  const details = request.body?.paymentDetails || {};
-  const accountName = String(details.accountName || "").trim();
-  const accountNumber = String(details.accountNumber || "").replace(/\s/g, "");
-  const ifsc = String(details.ifsc || "").trim().toUpperCase();
-  const upiId = String(details.upiId || "").trim();
-  const hasBankDetails = accountName.length >= 2 && accountNumber.length >= 6
-    && accountNumber.length <= 34 && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc);
-  const hasUpiDetails = /^[\w.-]{2,100}@[A-Za-z0-9.-]{2,50}$/.test(upiId);
-  if (!["BANK", "UPI"].includes(paymentMethod)
-    || (paymentMethod === "BANK" && !hasBankDetails)
-    || (paymentMethod === "UPI" && !hasUpiDetails)) {
-    throw new ApiError("invalid-argument", "Enter valid bank transfer or UPI payout details.");
-  }
-
-  const payoutRef = db.doc(`payouts/${requestId}`);
-  const lockRef = db.doc(`providerPayoutLocks/${userId}`);
-  const commissionQuery = db.collection("commissions").where("providerId", "==", userId).limit(400);
-  const payoutQuery = db.collection("payouts").where("providerId", "==", userId).limit(400);
-  const result = await db.runTransaction(async transaction => {
-    const [existingSnapshot, lockSnapshot, commissionSnapshot, payoutSnapshot] = await Promise.all([
-      transaction.get(payoutRef),
-      transaction.get(lockRef),
-      transaction.get(commissionQuery),
-      transaction.get(payoutQuery)
-    ]);
-    if (existingSnapshot.exists) {
-      const existing = existingSnapshot.data();
-      if (existing.providerId === userId && existing.status === "REQUESTED") {
-        return { id: requestId, amount: existing.totalAmount, reused: true };
-      }
-      throw new ApiError("already-exists", "This payout request ID has already been used.");
-    }
-    if (commissionSnapshot.size === 400 || payoutSnapshot.size === 400) {
-      throw new ApiError("failed-precondition", "This account has too many payout records for a single request. Contact support.");
-    }
-    const reservedIds = new Set(payoutSnapshot.docs
-      .filter(item => ["REQUESTED", "APPROVED"].includes(item.data().status))
-      .flatMap(item => Array.isArray(item.data().commissionIds) ? item.data().commissionIds : []));
-    const commissions = commissionSnapshot.docs
-      .filter(item => isCommissionPayable(item.data()) && !reservedIds.has(item.id));
-    const commissionIds = commissions.map(item => item.id);
-    const totalAmount = commissions.reduce((total, item) =>
-      total + payableProviderEarnings(item.data()), 0);
-    if (!commissionIds.length || !Number.isFinite(totalAmount) || totalAmount <= 0) {
-      throw new ApiError("failed-precondition", "There is no available completed-booking balance to request.");
-    }
-    const payoutDetails = paymentMethod === "UPI"
-      ? { upiId }
-      : { accountName, accountNumber, ifsc };
-    transaction.set(lockRef, {
-      version: Number(lockSnapshot.data()?.version || 0) + 1,
-      updatedAt: FieldValue.serverTimestamp()
-    });
-    transaction.create(payoutRef, {
-      providerId: userId,
-      providerName: String(provider.business || provider.name || ""),
-      totalAmount,
-      commissionIds,
-      paymentMethod,
-      paymentDetails: payoutDetails,
-      status: "REQUESTED",
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
-    });
-    return { id: requestId, amount: totalAmount, reused: false };
+  return createProviderPayoutRequest({
+    db,
+    FieldValue,
+    ApiError,
+    userId,
+    provider,
+    requestId
   });
-  return { ...result, status: "REQUESTED" };
+}
+
+export async function administerProviderPayout(request) {
+  const adminId = requireUser(request);
+  const profile = await db.doc(`users/${adminId}`).get();
+  const role = String(profile.data()?.role || "").trim().toLowerCase();
+  if (!profile.exists || !["admin", "administrator"].includes(role)) {
+    throw new ApiError("permission-denied", "Only an administrator can manage provider payouts.");
+  }
+  const payoutId = requireModuleId(request.body?.payoutId, "payout ID");
+  return applyProviderPayoutAction({
+    db,
+    FieldValue,
+    ApiError,
+    payoutId,
+    adminId,
+    action: String(request.body?.action || ""),
+    amount: request.body?.amount,
+    paymentMethod: String(request.body?.paymentMethod || ""),
+    transactionReference: request.body?.transactionReference,
+    payoutDate: request.body?.payoutDate
+  });
 }
 
 function getRazorpay() {
@@ -2025,6 +1989,9 @@ api.post("/api/subscriptions/free", authenticate, asyncRoute(async (request, res
 }));
 api.post("/api/payouts/request", authenticate, asyncRoute(async (request, response) => {
   response.json(await requestProviderPayout(request));
+}));
+api.post("/api/payouts/admin-action", authenticate, asyncRoute(async (request, response) => {
+  response.json(await administerProviderPayout(request));
 }));
 api.post("/api/payments/refunds", authenticate, asyncRoute(async (request, response) => {
   response.json(await refundRazorpayPayment(request));

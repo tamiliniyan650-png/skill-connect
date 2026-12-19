@@ -28,7 +28,7 @@ On approval, the admin review transaction copies only public professional fields
 
 ### Run Firestore rules tests
 
-Install Java 21 or newer and the project dependencies, then run `npm run test:rules` from the project root. The command starts the Firestore Emulator with the complete root `firestore.rules` file and exercises provider verification, weekly availability updates, booking payments, quotation access and state transitions, and read-only legacy service records. Tests use demo project IDs and do not access the live Firebase project. To publish rule changes, deploy the complete `firestore.rules` file in Firebase Console → Firestore Database → Rules.
+Install Java 21 or newer and the project dependencies, then run `npm run test:rules` from the project root. The command starts the Firestore Emulator with the complete root `firestore.rules` file and exercises provider verification, payout destination privacy and server-only payout writes, weekly availability updates, booking payments, quotation access and state transitions, and read-only legacy service records. Tests use demo project IDs and do not access the live Firebase project. To publish rule changes, deploy the complete `firestore.rules` file in Firebase Console → Firestore Database → Rules.
 
 The provider dashboard's **My Project Gallery** stores each project in its own Firestore document at `providerGallery/{providerUid}/projects/{projectId}`. Project photographs are resized and compressed to JPEG in the browser, limited to 200 KiB raw / 280,000 encoded bytes, and the complete serialized project document is preflight-limited to 850 KiB. Providers can add, edit, publish privately or publicly, and delete their own projects. Customers query only public projects of approved providers; identity verification attachments are not copied into the gallery. The implementation uses Firestore and the existing Firebase Web SDK only—no Firebase Storage, Node upload API, or Google Cloud credentials.
 
@@ -117,13 +117,14 @@ After completing end-to-end testing, replace `RAZORPAY_KEY_ID` and `RAZORPAY_KEY
 
 ## Database collections
 
-`users`, `providers`, `verificationRequests`, `verificationReviews`, `providerGallery`, `categories`, `services` (legacy, read-only), `bookings`, `bookingSlots`, `quotations`, `paymentOrders` (server-only), `quotationPaymentOrders` (server-only), `quotationPayments` (server-only), `reviews`, `availability`, `conversations`, `subscriptionPlans`, `subscriptions`, `transactions`, `commissions`, `payouts`, `featuredListings`, `complaints`, `notifications`, and `adminLogs`.
+`users`, `providers`, `verificationRequests`, `verificationReviews`, `providerGallery`, `categories`, `services` (legacy, read-only), `bookings`, `bookingSlots`, `quotations`, `paymentOrders` (server-only), `quotationPaymentOrders` (server-only), `quotationPayments` (server-only), `reviews`, `availability`, `conversations`, `subscriptionPlans`, `subscriptions`, `transactions`, `commissions`, `providerPayoutSettings` (provider-private), `payouts` (server-managed), `providerPayoutLocks` (server-only), `payoutTransactionReferences` (server-only), `featuredListings`, `complaints`, `notifications`, and `adminLogs`.
 
 ## Payment and payout notes
 
 - Razorpay Checkout handles card and supported payment details; SkillConnect never receives or stores card data.
 - Cash is collected outside Razorpay and marked separately by an administrator.
-- Payouts are administrative ledger records, not bank transfers.
+- Provider withdrawals require an available balance of at least ₹500 and reserve the full available commission-backed earnings balance. Requests can be `REQUESTED`, `APPROVED`, `REJECTED`, `PROCESSING`, or `PAID`; administrators record `PAID` only after a successful external transfer, including its amount, method, transaction reference, payout date, and admin ID. Transaction references are unique. Payouts are administrative ledger records, not bank transfers; no automatic payout gateway is connected.
+- Providers can securely maintain one preferred UPI or bank destination in `providerPayoutSettings/{uid}`. It is readable only by that provider; payout requests snapshot the selected destination for administrators. Payout and commission settlement records are written only by the backend.
 - The Node API host and Razorpay may have their own usage charges. Firebase Cloud Functions are not used by payment processing.
 - Refund authorization checks the administrator's Firestore user role on the server.
 
