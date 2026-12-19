@@ -394,7 +394,6 @@ async function loadDashboard() {
                     <div class="stat-card-head"><span class="muted">${item[0]}</span><span class="stat-icon"><i data-lucide="${item[2]}"></i></span></div>
                     <div class="stat-value">${item[1]}</div>
                 </article>`).join("");
-            const now = new Date();
             const periods = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
             const labels = periods.map(date => date.toLocaleString(undefined, { month: "short" }));
             const values = periods.map(period => bookings.reduce((total, booking) => {
