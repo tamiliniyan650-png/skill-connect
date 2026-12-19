@@ -225,7 +225,6 @@
 
 import {
     initShell,
-    read,
     money,
     refreshIcons
 } from "../js/app.js";
@@ -250,25 +249,6 @@ import {
 
 const message = document.getElementById("dashboardMessage");
 const statsContainer = document.getElementById("stats");
-
-
-function safeRead(key) {
-
-    try {
-
-        const data = read(key);
-
-        return Array.isArray(data) ? data : [];
-
-    } catch (error) {
-
-        console.error("Data loading error:", key, error);
-
-        return [];
-
-    }
-
-}
 
 
 function displayError(error) {
@@ -313,10 +293,6 @@ async function loadDashboard() {
         message.style.display = "none";
 
 
-        const conversations = safeRead(
-            "skillconnect_conversations"
-        );
-
         // Load provider profiles once; booking and commission totals stay live.
 
         let providers = [];
@@ -334,6 +310,7 @@ async function loadDashboard() {
         }
 
 
+        let customerCount = 0;
         let bookings = [];
         let commissions = [];
         let transactions = [];
@@ -375,7 +352,7 @@ async function loadDashboard() {
                     ? "EARNED" : item.commissionStatus || item.status) === "EARNED")
                 .reduce((total, item) => total + commissionValue(item), 0);
             const statistics = [
-                ["Customers", conversations.length, "users"],
+                ["Customers", customerCount, "users"],
                 ["Providers", providers.length, "briefcase"],
                 ["Approved Providers", providers.filter(item => item.approvalStatus === "approved").length, "badge-check"],
                 ["Bookings", bookings.length, "calendar-days"],
@@ -404,6 +381,11 @@ async function loadDashboard() {
             drawChart("adminChart", labels, values, "Booking value");
             refreshIcons();
         };
+        onSnapshot(collection(db, "users"), snapshot => {
+            customerCount = snapshot.docs.filter(item =>
+                String(item.data().role || "").trim().toLowerCase() === "customer").length;
+            renderDashboard();
+        }, displayError);
         onSnapshot(collection(db, "bookings"), snapshot => {
             bookings = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
             renderDashboard();
