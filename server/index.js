@@ -12,6 +12,7 @@ import { loadFirebaseServiceAccount } from "./firebase-config.js";
 import { signatureMatches } from "./payment-crypto.js";
 import { errorText, razorpayOrderFailure } from "./payment-errors.js";
 import { processRazorpayBookingWebhook } from "./razorpay-webhook.js";
+import { buildBookingCommission, resolveBookingCategoryRef } from "./booking-commission.js";
 
 const serverFile = fileURLToPath(import.meta.url);
 const serverDirectory = path.dirname(serverFile);
@@ -949,6 +950,17 @@ export async function verifyRazorpayPayment(request) {
   const bookingRef = db.doc(`bookings/${bookingId}`);
   const orderRef = db.doc(`paymentOrders/${bookingId}`);
   const transactionRef = db.doc(`transactions/${bookingId}`);
+  const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const initialBookingSnapshot = await bookingRef.get();
+  if (!initialBookingSnapshot.exists) {
+    throw new ApiError("not-found", "The booking for this payment was not found.");
+  }
+  let categoryRef;
+  try {
+    categoryRef = await resolveBookingCategoryRef(db, initialBookingSnapshot.data());
+  } catch (error) {
+    throw new ApiError("failed-precondition", error.message);
+  }
   const claim = await db.runTransaction(async transaction => {
     const [bookingSnapshot, orderSnapshot, paymentSnapshot] = await Promise.all([
       transaction.get(bookingRef),
@@ -1041,10 +1053,12 @@ export async function verifyRazorpayPayment(request) {
 
   try {
     await db.runTransaction(async transaction => {
-      const [bookingSnapshot, orderSnapshot, paymentSnapshot] = await Promise.all([
+      const [bookingSnapshot, orderSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot] = await Promise.all([
         transaction.get(bookingRef),
         transaction.get(orderRef),
-        transaction.get(transactionRef)
+        transaction.get(transactionRef),
+        transaction.get(categoryRef),
+        transaction.get(commissionRef)
       ]);
       if (!bookingSnapshot.exists || !orderSnapshot.exists) {
         throw new ApiError("not-found", "The booking changed during payment verification.");
@@ -1057,11 +1071,22 @@ export async function verifyRazorpayPayment(request) {
       if (booking.customerId !== userId || booking.paymentStatus !== "PENDING"
         || !["PENDING", "CANCELLED"].includes(booking.status) || order.status !== "VERIFYING"
         || order.verificationPaymentId !== paymentId
+        || (booking.categoryId && booking.categoryId !== categoryRef.id)
+        || !categorySnapshot.exists
+        || commissionSnapshot.exists
         || capturedPayment.amount !== order.amountPaise) {
         throw new ApiError("failed-precondition", "The booking changed before payment could be recorded.");
       }
 
       const now = FieldValue.serverTimestamp();
+      const commission = buildBookingCommission({
+        booking,
+        category: { ...categorySnapshot.data(), id: categorySnapshot.id },
+        bookingId,
+        paymentId,
+        amountPaise: order.amountPaise,
+        createdAt: now
+      });
       transaction.update(bookingRef, { paymentStatus: "PAID", updatedAt: now });
       transaction.create(transactionRef, {
         bookingId,
@@ -1074,12 +1099,20 @@ export async function verifyRazorpayPayment(request) {
         paymentMethod: "Online",
         gateway: "razorpay",
         status: "PAID",
+        categoryId: commission.categoryId,
+        serviceCategory: commission.serviceCategory,
+        serviceAmount: commission.serviceAmount,
+        commissionPercentage: commission.commissionPercentage,
+        commissionAmount: commission.commissionAmount,
+        providerEarnings: commission.providerEarnings,
+        commissionStatus: commission.commissionStatus,
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
         history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
         createdAt: now,
         updatedAt: now
       });
+      transaction.create(commissionRef, commission);
       transaction.update(orderRef, {
         status: "VERIFIED",
         verificationPaymentId: paymentId,
@@ -1340,11 +1373,27 @@ export async function verifyQuotationRazorpayPayment(request) {
     return {
       alreadyPaid: false,
       amountPaise: order.amountPaise,
+      bookingId: quotation.bookingId,
       directBookingId: directBooking ? quotation.bookingId : null
     };
   });
 
   if (claim.alreadyPaid) return { status: "PAID", quotationId };
+
+  const commissionBookingRef = db.doc(`bookings/${claim.bookingId}`);
+  const commissionBookingSnapshot = await commissionBookingRef.get();
+  if (!commissionBookingSnapshot.exists) {
+    throw new ApiError("not-found", "The booking linked to this payment is unavailable.");
+  }
+  let categoryRef;
+  try {
+    categoryRef = await resolveBookingCategoryRef(db, commissionBookingSnapshot.data());
+  } catch (error) {
+    await releaseVerification(orderRef, paymentId);
+    throw new ApiError("failed-precondition", error.message);
+  }
+  const commissionRef = db.doc(`commissions/COM${claim.bookingId}`);
+  const bookingTransactionRef = db.doc(`transactions/${claim.bookingId}`);
 
   let capturedPayment;
   try {
@@ -1378,13 +1427,14 @@ export async function verifyQuotationRazorpayPayment(request) {
 
   try {
     await db.runTransaction(async transaction => {
-      const bookingRef = claim.directBookingId
-        ? db.doc(`bookings/${claim.directBookingId}`) : null;
-      const [quotationSnapshot, orderSnapshot, paymentSnapshot, bookingSnapshot] = await Promise.all([
+      const [quotationSnapshot, orderSnapshot, paymentSnapshot, bookingSnapshot, categorySnapshot, commissionSnapshot, bookingTransactionSnapshot] = await Promise.all([
         transaction.get(quotationRef),
         transaction.get(orderRef),
         transaction.get(paymentRef),
-        bookingRef ? transaction.get(bookingRef) : Promise.resolve(null)
+        transaction.get(commissionBookingRef),
+        transaction.get(categoryRef),
+        transaction.get(commissionRef),
+        transaction.get(bookingTransactionRef)
       ]);
       if (!quotationSnapshot.exists || !orderSnapshot.exists) {
         throw new ApiError("not-found", "The quotation changed during payment verification.");
@@ -1396,11 +1446,16 @@ export async function verifyQuotationRazorpayPayment(request) {
       if (quotation.customerId !== userId || quotation.status !== "ACCEPTED"
         || quotation.paymentMethod !== "Online" || quotation.paymentStatus !== "UNPAID"
         || order.status !== "VERIFYING" || order.verificationPaymentId !== paymentId
+        || !bookingSnapshot.exists
+        || !categorySnapshot.exists
+        || commissionSnapshot.exists
+        || (claim.directBookingId && bookingTransactionSnapshot.exists)
+        || (bookingSnapshot.data().categoryId && bookingSnapshot.data().categoryId !== categoryRef.id)
         || capturedPayment.amount !== order.amountPaise) {
         throw new ApiError("failed-precondition", "The quotation changed before payment could be recorded.");
       }
-      if (bookingRef) {
-        const booking = bookingSnapshot?.data();
+      const booking = bookingSnapshot.data();
+      if (claim.directBookingId) {
         if (!bookingSnapshot?.exists || booking.bookingType !== "DIRECT"
           || booking.customerId !== userId || booking.providerId !== quotation.providerId
           || booking.status !== "ACCEPTED" || booking.acceptedQuotationId !== quotationId
@@ -1408,7 +1463,7 @@ export async function verifyQuotationRazorpayPayment(request) {
           || booking.amount !== quotation.grandTotal) {
           throw new ApiError("failed-precondition", "The direct booking changed before payment could be recorded.");
         }
-        transaction.update(bookingRef, {
+        transaction.update(commissionBookingRef, {
           status: "CONFIRMED",
           paymentStatus: "PAID",
           updatedAt: FieldValue.serverTimestamp()
@@ -1416,6 +1471,14 @@ export async function verifyQuotationRazorpayPayment(request) {
       }
 
       const now = FieldValue.serverTimestamp();
+      const commission = buildBookingCommission({
+        booking,
+        category: { ...categorySnapshot.data(), id: categorySnapshot.id },
+        bookingId: claim.bookingId,
+        paymentId,
+        amountPaise: order.amountPaise,
+        createdAt: now
+      });
       transaction.update(quotationRef, {
         paymentStatus: "PAID",
         paidAt: now,
@@ -1431,12 +1494,47 @@ export async function verifyQuotationRazorpayPayment(request) {
         paymentMethod: "Online",
         gateway: "razorpay",
         status: "PAID",
+        categoryId: commission.categoryId,
+        serviceCategory: commission.serviceCategory,
+        serviceAmount: commission.serviceAmount,
+        commissionPercentage: commission.commissionPercentage,
+        commissionAmount: commission.commissionAmount,
+        providerEarnings: commission.providerEarnings,
+        commissionStatus: commission.commissionStatus,
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
         history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
         createdAt: now,
         updatedAt: now
       });
+      transaction.create(commissionRef, commission);
+      if (claim.directBookingId) {
+        transaction.create(bookingTransactionRef, {
+          bookingId: claim.bookingId,
+          quotationId,
+          userId,
+          customerName: booking.customerName,
+          providerId: booking.providerId,
+          providerName: booking.providerName,
+          amount: quotation.grandTotal,
+          currency: "INR",
+          paymentMethod: "Online",
+          gateway: "razorpay",
+          status: "PAID",
+          categoryId: commission.categoryId,
+          serviceCategory: commission.serviceCategory,
+          serviceAmount: commission.serviceAmount,
+          commissionPercentage: commission.commissionPercentage,
+          commissionAmount: commission.commissionAmount,
+          providerEarnings: commission.providerEarnings,
+          commissionStatus: commission.commissionStatus,
+          razorpayOrderId: orderId,
+          razorpayPaymentId: paymentId,
+          history: [historyEntry("PAYMENT_VERIFIED", userId, paymentId)],
+          createdAt: now,
+          updatedAt: now
+        });
+      }
       transaction.update(orderRef, {
         status: "VERIFIED",
         verificationPaymentId: paymentId,

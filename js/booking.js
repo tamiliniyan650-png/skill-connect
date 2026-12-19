@@ -172,10 +172,6 @@ export async function updateBooking(id, status, extra = {}) {
   const user = await currentUser();
   if (!Object.hasOwn(allowedTransitions, status)) throw new Error("Choose a valid booking status.");
   const bookingRef = doc(db, "bookings", id);
-  const commissionRef = doc(db, "commissions", `COM${id}`);
-  const priorSnapshot = status === "COMPLETED" ? await getDoc(bookingRef) : null;
-  if (priorSnapshot && !priorSnapshot.exists()) throw new Error("Booking not found.");
-  const rate = priorSnapshot ? Number(priorSnapshot.data().commissionRate) : null;
 
   return runTransaction(db, async transactionWriter => {
     const currentSnapshot = await transactionWriter.get(bookingRef);
@@ -207,10 +203,6 @@ export async function updateBooking(id, status, extra = {}) {
     if (current.status === status && (!isAdminNote || String(extra.adminNote).trim() === (current.adminNote || ""))) {
       throw new Error(`Booking is already ${current.status}.`);
     }
-    if (priorSnapshot && (current.service !== priorSnapshot.data().service
-      || current.commissionRate !== priorSnapshot.data().commissionRate)) {
-      throw new Error("The booking changed while completing it. Refresh and try again.");
-    }
     const changedStatus = current.status !== status;
     const releasesSlot = changedStatus && ["CANCELLED", "REJECTED", "COMPLETED"].includes(status);
     const voidsPayment = changedStatus && ["CANCELLED", "REJECTED"].includes(status);
@@ -219,10 +211,9 @@ export async function updateBooking(id, status, extra = {}) {
     const acceptedQuotationRef = current.bookingType === "DIRECT" && status === "CANCELLED"
       && current.acceptedQuotationId
       ? doc(db, "quotations", current.acceptedQuotationId) : null;
-    const [paymentSnapshot, slotSnapshot, commissionSnapshot, quotationSnapshot] = await Promise.all([
+    const [paymentSnapshot, slotSnapshot, quotationSnapshot] = await Promise.all([
       transactionWriter.get(transactionRef),
       releasesSlot ? transactionWriter.get(slotRef) : Promise.resolve(null),
-      status === "COMPLETED" ? transactionWriter.get(commissionRef) : Promise.resolve(null),
       acceptedQuotationRef ? transactionWriter.get(acceptedQuotationRef) : Promise.resolve(null)
     ]);
 
@@ -257,57 +248,7 @@ export async function updateBooking(id, status, extra = {}) {
           { action: "VOIDED", by: user.uid, at: new Date().toISOString() }].slice(-25)
       });
     }
-    const commissionRateValid = Number.isFinite(rate) && rate >= 0 && rate <= 100;
-    if (status === "COMPLETED" && !commissionSnapshot.exists() && commissionRateValid) {
-      const commissionAmount = current.amount * rate / 100;
-      transactionWriter.set(commissionRef, {
-        bookingId: id,
-        providerId: current.providerId,
-        commissionRate: rate,
-        amount: commissionAmount,
-        providerAmount: current.amount - commissionAmount,
-        status: "PENDING",
-        createdAt: updatedAt
-      });
-    }
-    return {
-      ...current,
-      ...bookingPatch,
-      commissionRecorded: status !== "COMPLETED" || commissionSnapshot.exists()
-        || commissionRateValid || current.bookingType === "DIRECT"
-    };
-  });
-}
-
-export async function calculateCommission(booking) {
-  await currentUser();
-  const bookingRef = doc(db, "bookings", booking.id);
-  const commissionRef = doc(db, "commissions", `COM${booking.id}`);
-  return runTransaction(db, async transactionWriter => {
-    const [current, existing] = await Promise.all([
-      transactionWriter.get(bookingRef),
-      transactionWriter.get(commissionRef)
-    ]);
-    if (!current.exists() || current.data().status !== "COMPLETED") {
-      throw new Error("Commission can only be recorded for a completed booking.");
-    }
-    if (existing.exists()) return existing.data();
-    const data = current.data();
-    const rate = Number(data.commissionRate);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-      throw new Error("The booking has no valid commission rate.");
-    }
-    const commission = {
-      bookingId: booking.id,
-      providerId: data.providerId,
-      commissionRate: rate,
-      amount: data.amount * rate / 100,
-      providerAmount: data.amount - data.amount * rate / 100,
-      status: "PENDING",
-      createdAt: serverTimestamp()
-    };
-    transactionWriter.set(commissionRef, commission);
-    return commission;
+    return { ...current, ...bookingPatch };
   });
 }
 

@@ -29,25 +29,43 @@ function statusBadge(status) {
 function renderCommissions() {
   const search = $("commissionSearch").value.trim().toLowerCase();
   const status = $("commissionStatus").value;
+  const category = $("commissionCategory").value;
+  const from = $("commissionFrom").value;
+  const to = $("commissionTo").value;
   const rows = state.commissions.filter(item =>
-    (!search || `${item.bookingId || ""} ${item.providerId || ""} ${item.payoutId || ""}`.toLowerCase().includes(search))
-    && (!status || item.status === status)
+    (!search || `${item.bookingId || ""} ${item.customerName || ""} ${item.customerId || ""} ${item.providerName || ""} ${item.providerId || ""} ${item.payoutId || ""}`.toLowerCase().includes(search))
+    && (!status || (item.commissionStatus || item.status) === status)
+    && (!category || (item.serviceCategory || "") === category)
+    && (!from || dateValue(item.createdAt) >= from)
+    && (!to || dateValue(item.createdAt) <= to)
   ).sort((a, b) => String(b.createdAt?.toDate?.() || b.createdAt || "")
     .localeCompare(String(a.createdAt?.toDate?.() || a.createdAt || "")));
   const result = paginate(rows, state.page, PAGE_SIZE);
   state.page = result.page;
   $("commissionTable").innerHTML = result.items.length ? `
-    <table><thead><tr><th>Booking</th><th>Provider</th><th>Booking value</th><th>Rate</th><th>Commission</th><th>Provider earnings</th><th>Status</th><th>Recorded</th></tr></thead>
-    <tbody>${result.items.map(item => `<tr><td>${escapeHtml(item.bookingId || "—")}</td><td>${escapeHtml(item.providerId || "—")}</td>
-      <td>${money(Number(item.amount || 0) + Number(item.providerAmount || 0))}</td>
-      <td>${Number.isFinite(Number(item.commissionRate)) ? `${escapeHtml(item.commissionRate)}%` : "—"}</td>
-      <td>${money(item.amount)}</td><td>${money(item.providerAmount)}</td><td>${statusBadge(item.status)}</td>
+    <table><thead><tr><th>Booking ID</th><th>Customer</th><th>Provider</th><th>Service category</th><th>Payment amount</th><th>Commission %</th><th>Commission amount</th><th>Provider earnings</th><th>Payment status</th><th>Commission status</th><th>Payment date</th></tr></thead>
+    <tbody>${result.items.map(item => `<tr><td>${escapeHtml(item.bookingId || "—")}</td>
+      <td>${escapeHtml(item.customerName || item.customerId || "—")}</td>
+      <td>${escapeHtml(item.providerName || item.providerId || "—")}</td>
+      <td>${escapeHtml(item.serviceCategory || "—")}</td>
+      <td>${money(item.serviceAmount ?? Number(item.amount || 0) + Number(item.providerAmount || 0))}</td>
+      <td>${Number.isFinite(Number(item.commissionPercentage ?? item.commissionRate)) ? `${escapeHtml(item.commissionPercentage ?? item.commissionRate)}%` : "—"}</td>
+      <td>${money(item.commissionAmount ?? item.amount)}</td>
+      <td>${money(item.providerEarnings ?? item.providerAmount)}</td>
+      <td>${statusBadge(item.paymentStatus || "PAID")}</td>
+      <td>${statusBadge(item.commissionStatus || item.status)}</td>
       <td>${escapeHtml(displayDate(item.createdAt))}</td></tr>`).join("")}</tbody></table>`
     : '<div class="empty-state">No commission records match these filters.</div>';
   renderPager($("commissionPager"), result.page, result.pageCount, page => {
     state.page = page;
     renderCommissions();
   });
+}
+
+function dateValue(value) {
+  const date = value?.toDate ? value.toDate() : new Date(value || 0);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function renderPayouts() {
@@ -64,7 +82,7 @@ function renderPayouts() {
     <tbody>${providerIds.map(providerId => {
       const pending = state.commissions.filter(item =>
         item.providerId === providerId && item.status === "PENDING" && !reservedIds.has(item.id));
-      const total = pending.reduce((sum, item) => sum + Number(item.providerAmount || 0), 0);
+      const total = pending.reduce((sum, item) => sum + Number(item.providerEarnings ?? item.providerAmount ?? 0), 0);
       return `<tr><td>${escapeHtml(providerId)}</td><td>${money(total)}</td><td>${pending.length}</td></tr>`;
     }).join("")}</tbody></table>` : '<div class="empty-state">No provider payable balances found.</div>';
 
@@ -148,6 +166,7 @@ async function handlePayoutAction(button, session) {
       });
       commissionIds.forEach(id => transaction.update(doc(db, "commissions", id), {
         status: "PAID",
+        commissionStatus: "PAID",
         payoutId: payout.id,
         updatedAt: paidAt
       }));
@@ -177,12 +196,23 @@ if (session) {
         if (button) handlePayoutAction(button, session);
       };
     } else {
-      $("commissionSearch").oninput = () => { state.page = 1; renderCommissions(); };
-      $("commissionStatus").onchange = () => { state.page = 1; renderCommissions(); };
+      for (const id of ["commissionSearch", "commissionStatus", "commissionCategory", "commissionFrom", "commissionTo"]) {
+        $(id).addEventListener(id === "commissionSearch" ? "input" : "change", () => {
+          state.page = 1;
+          renderCommissions();
+        });
+      }
     }
 
     onSnapshot(collection(db, "commissions"), snapshot => {
       state.commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+      if (!isPayoutPage) {
+        const selectedCategory = $("commissionCategory").value;
+        const categories = [...new Set(state.commissions.map(item => item.serviceCategory).filter(Boolean))].sort();
+        $("commissionCategory").innerHTML = '<option value="">All categories</option>'
+          + categories.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
+        $("commissionCategory").value = categories.includes(selectedCategory) ? selectedCategory : "";
+      }
       $("financeMessage").textContent = `${state.commissions.length} commission record${state.commissions.length === 1 ? "" : "s"} loaded from Firestore.`;
       $("financeMessage").classList.remove("is-error");
       if (isPayoutPage) renderPayouts();

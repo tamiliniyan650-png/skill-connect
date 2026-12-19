@@ -116,6 +116,53 @@ test("online booking creation does not create a transaction before server verifi
   await assertFails(getDoc(doc(fixture.customerDb, "paymentOrders", bookingId)));
 });
 
+test("commission records are backend-created, immutable, and visible to providers and admins", async () => {
+  const fixture = await seedRecords();
+  const adminId = `commission-admin-${fixtureNumber}`;
+  const commissionId = `COMcommission-${fixtureNumber}`;
+  const adminDb = testEnvironment.authenticatedContext(adminId).firestore();
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, "users", adminId), { role: "admin" }),
+      setDoc(doc(db, "commissions", commissionId), {
+        bookingId: "commission-booking",
+        paymentId: "payment-1",
+        customerId: fixture.customerId,
+        customerName: "Test Customer",
+        providerId: fixture.providerId,
+        providerName: "Test Provider",
+        serviceCategory: "Electrical",
+        serviceAmount: 100,
+        commissionPercentage: 10,
+        commissionAmount: 10,
+        providerEarnings: 90,
+        paymentStatus: "PAID",
+        commissionStatus: "PENDING",
+        status: "PENDING",
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now()
+      })
+    ]);
+  });
+
+  await assertSucceeds(getDoc(doc(fixture.providerDb, "commissions", commissionId)));
+  await assertSucceeds(getDoc(doc(adminDb, "commissions", commissionId)));
+  await assertFails(getDoc(doc(fixture.customerDb, "commissions", commissionId)));
+  await assertFails(setDoc(doc(fixture.providerDb, "commissions", `COMprovider-${fixtureNumber}`), {
+    bookingId: "forged-booking",
+    providerId: fixture.providerId,
+    commissionAmount: 100,
+    status: "PENDING"
+  }));
+  await assertFails(updateDoc(doc(fixture.providerDb, "commissions", commissionId), {
+    commissionAmount: 1
+  }));
+  await assertFails(updateDoc(doc(adminDb, "commissions", commissionId), {
+    commissionAmount: 1
+  }));
+});
+
 test("booking and slot records accept new AM/PM time values", async () => {
   const fixture = await seedRecords();
   const bookingId = `BK-ampm-${fixtureNumber}`;

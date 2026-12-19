@@ -28,12 +28,8 @@ if (session) {
     if (!button) return;
     button.disabled = true;
     try {
-      const updated = await updateBooking(button.dataset.id, button.dataset.status);
-      if (button.dataset.status === "COMPLETED" && !updated.commissionRecorded) {
-        toast("Booking completed, but its commission configuration is missing. Contact an administrator.", "error");
-      } else {
-        toast("Booking updated.", "success");
-      }
+      await updateBooking(button.dataset.id, button.dataset.status);
+      toast("Booking updated.", "success");
     } catch (error) {
       console.error("Could not update booking:", error);
       toast(error.message || "Booking could not be updated.", "error");

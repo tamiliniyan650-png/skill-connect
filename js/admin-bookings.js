@@ -121,13 +121,11 @@ if (session) {
         && status !== booking.status
         && !window.confirm(`Change this booking to ${status.toLowerCase()}?`)) return;
       try {
-        const updated = await updateBooking(booking.id, status, { adminNote: note });
+        await updateBooking(booking.id, status, { adminNote: note });
         $("bookingDialog").close();
-        $("bookingMessage").textContent = status === "COMPLETED" && !updated.commissionRecorded
-          ? "Booking completed, but its commission configuration is missing and no commission record was created."
-          : "Booking changes saved.";
+        $("bookingMessage").textContent = "Booking changes saved.";
         $("bookingMessage").classList.remove("is-error");
-        toast($("bookingMessage").textContent, status === "COMPLETED" && !updated.commissionRecorded ? "error" : "success");
+        toast($("bookingMessage").textContent, "success");
       } catch (error) {
         $("bookingFormError").textContent = errorMessage(error, "update booking");
         report(error, "update booking");

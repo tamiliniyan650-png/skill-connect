@@ -1143,40 +1143,15 @@ service cloud.firestore {
           && (!exists(/databases/$(database)/documents/commissions/$(id))
             || resource.data.providerId == request.auth.uid));
       allow list: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
-      allow create: if admin()
-        || (signedIn()
-          && request.resource.data.providerId == request.auth.uid
-          && request.resource.data.status == 'PENDING'
-          && request.resource.data.bookingId is string
-          && id == 'COM' + request.resource.data.bookingId
-          && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
-          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.providerId == request.auth.uid
-          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'COMPLETED'
-          && request.resource.data.keys().hasAll([
-            'bookingId', 'providerId', 'commissionRate', 'amount', 'providerAmount', 'status', 'createdAt'
-          ])
-          && request.resource.data.keys().hasOnly([
-            'bookingId', 'providerId', 'commissionRate', 'amount', 'providerAmount', 'status', 'createdAt'
-          ])
-          && request.resource.data.commissionRate is number
-          && request.resource.data.commissionRate
-            == getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate
-          && request.resource.data.amount is number
-          && request.resource.data.providerAmount is number
-          && request.resource.data.amount >= 0
-          && request.resource.data.providerAmount >= 0
-          && request.resource.data.amount + request.resource.data.providerAmount
-            >= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount - 0.000001
-          && request.resource.data.amount + request.resource.data.providerAmount
-            <= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount + 0.000001
-          && request.resource.data.amount
-            >= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount
-              * getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate / 100 - 0.000001
-          && request.resource.data.amount
-            <= getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.amount
-              * getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.commissionRate / 100 + 0.000001
-          && request.resource.data.createdAt == request.time);
-      allow update, delete: if admin();
+      allow create: if false;
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'commissionStatus', 'payoutId', 'updatedAt'
+        ])
+        && request.resource.data.status == 'PAID'
+        && request.resource.data.commissionStatus == 'PAID'
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /payouts/{id} {

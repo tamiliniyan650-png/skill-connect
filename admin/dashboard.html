@@ -336,11 +336,37 @@ async function loadDashboard() {
 
         let bookings = [];
         let commissions = [];
+        let transactions = [];
         const renderDashboard = () => {
-            const commissionRevenue = commissions.reduce((total, item) => total + Number(item.amount || 0), 0);
-            const pendingPayout = commissions
-                .filter(item => item.status === "PENDING")
-                .reduce((total, item) => total + Number(item.providerAmount || 0), 0);
+            const successfulPayments = transactions.filter(item =>
+                !item.type && item.bookingId && item.status === "PAID");
+            const transactionBookingIds = new Set(successfulPayments.map(item => item.bookingId));
+            const quotationPayments = commissions.filter(item =>
+                item.paymentStatus === "PAID" && item.bookingId && !transactionBookingIds.has(item.bookingId));
+            const allSuccessfulPayments = [
+                ...successfulPayments,
+                ...quotationPayments.map(item => ({
+                    amount: item.serviceAmount,
+                    bookingId: item.bookingId
+                }))
+            ];
+            const commissionValue = item => Number(item.commissionAmount ?? item.amount ?? 0);
+            const providerValue = item => Number(item.providerEarnings ?? item.providerAmount ?? 0);
+            const paymentDate = item => item.createdAt?.toDate
+                ? item.createdAt.toDate()
+                : new Date(item.createdAt || 0);
+            const now = new Date();
+            const inPeriod = (item, monthOnly) => {
+                const date = paymentDate(item);
+                return !Number.isNaN(date.getTime())
+                    && date.getFullYear() === now.getFullYear()
+                    && date.getMonth() === now.getMonth()
+                    && (monthOnly || date.getDate() === now.getDate());
+            };
+            const totalCommission = commissions.reduce((total, item) => total + commissionValue(item), 0);
+            const pendingCommission = commissions
+                .filter(item => (item.commissionStatus || item.status) === "PENDING")
+                .reduce((total, item) => total + commissionValue(item), 0);
             const statistics = [
                 ["Customers", conversations.length, "users"],
                 ["Providers", providers.length, "briefcase"],
@@ -348,8 +374,13 @@ async function loadDashboard() {
                 ["Bookings", bookings.length, "calendar-days"],
                 ["Completed", bookings.filter(item => item.status === "COMPLETED").length, "circle-check"],
                 ["Cancelled", bookings.filter(item => item.status === "CANCELLED").length, "circle-x"],
-                ["Commission Revenue", money(commissionRevenue), "percent"],
-                ["Pending Payouts", money(pendingPayout), "wallet"]
+                ["Total Revenue", money(allSuccessfulPayments.reduce((total, item) => total + Number(item.amount || 0), 0)), "banknote"],
+                ["Total Platform Commission", money(totalCommission), "percent"],
+                ["Successful Payments", allSuccessfulPayments.length, "circle-check"],
+                ["Total Provider Earnings", money(commissions.reduce((total, item) => total + providerValue(item), 0)), "wallet"],
+                ["Pending Commissions", money(pendingCommission), "clock"],
+                ["Today's Commission", money(commissions.filter(item => inPeriod(item, false)).reduce((total, item) => total + commissionValue(item), 0)), "calendar-days"],
+                ["This Month's Commission", money(commissions.filter(item => inPeriod(item, true)).reduce((total, item) => total + commissionValue(item), 0)), "calendar-range"]
             ];
             statsContainer.innerHTML = statistics.map(item => `
                 <article class="card stat-card">
@@ -373,6 +404,10 @@ async function loadDashboard() {
         }, displayError);
         onSnapshot(collection(db, "commissions"), snapshot => {
             commissions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+            renderDashboard();
+        }, displayError);
+        onSnapshot(collection(db, "transactions"), snapshot => {
+            transactions = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
             renderDashboard();
         }, displayError);
         console.log("SkillConnect Admin Dashboard connected to Firestore.");

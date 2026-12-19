@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { buildBookingCommission, resolveBookingCategoryRef } from "./booking-commission.js";
 
 function webhookHistoryEntry(action, paymentId) {
   return {
@@ -38,7 +39,25 @@ export async function processRazorpayBookingWebhook({
     .where("orderId", "==", orderId)
     .limit(1)
     .get();
-  if (paymentOrderQuery.empty) return { status: "unmatched" };
+  if (paymentOrderQuery.empty) {
+    const quotationOrderQuery = await db.collection("quotationPaymentOrders")
+      .where("orderId", "==", orderId)
+      .limit(1)
+      .get();
+    if (quotationOrderQuery.empty) return { status: "unmatched" };
+    if (!successfulEvent) return { status: "ignored" };
+    return processRazorpayQuotationWebhook({
+      db,
+      FieldValue,
+      event,
+      eventId,
+      rawBody,
+      paymentId,
+      orderId,
+      amountPaise,
+      orderDocument: quotationOrderQuery.docs[0]
+    });
+  }
 
   const orderDocument = paymentOrderQuery.docs[0];
   const paymentOrder = orderDocument.data();
@@ -51,14 +70,22 @@ export async function processRazorpayBookingWebhook({
   const eventRef = db.doc(`razorpayWebhookEvents/${eventKey}`);
   const bookingRef = db.doc(`bookings/${bookingId}`);
   const transactionRef = db.doc(`transactions/${bookingId}`);
+  const commissionRef = db.doc(`commissions/COM${bookingId}`);
   const paymentRef = orderDocument.ref;
+  const initialBookingSnapshot = await bookingRef.get();
+  if (!initialBookingSnapshot.exists) return { status: "unmatched" };
+  const categoryRef = successfulEvent
+    ? await resolveBookingCategoryRef(db, initialBookingSnapshot.data())
+    : null;
 
   return db.runTransaction(async transaction => {
-    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot] = await Promise.all([
+    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(paymentRef),
       transaction.get(bookingRef),
-      transaction.get(transactionRef)
+      transaction.get(transactionRef),
+      categoryRef ? transaction.get(categoryRef) : Promise.resolve(null),
+      successfulEvent ? transaction.get(commissionRef) : Promise.resolve(null)
     ]);
 
     if (eventSnapshot.exists) return { status: "duplicate" };
@@ -106,6 +133,16 @@ export async function processRazorpayBookingWebhook({
       }
 
       const now = FieldValue.serverTimestamp();
+      if (!categorySnapshot?.exists) throw new Error("The service category is unavailable for commission calculation.");
+      if (commissionSnapshot?.exists) throw new Error("A commission record already exists without its payment transaction.");
+      const commission = buildBookingCommission({
+        booking,
+        category: { ...categorySnapshot.data(), id: categorySnapshot.id },
+        bookingId,
+        paymentId,
+        amountPaise,
+        createdAt: now
+      });
       transaction.update(bookingRef, {
         paymentStatus: "PAID",
         lastPaymentAttemptStatus: FieldValue.delete(),
@@ -124,12 +161,20 @@ export async function processRazorpayBookingWebhook({
         paymentMethod: "Online",
         gateway: "razorpay",
         status: "PAID",
+        categoryId: commission.categoryId,
+        serviceCategory: commission.serviceCategory,
+        serviceAmount: commission.serviceAmount,
+        commissionPercentage: commission.commissionPercentage,
+        commissionAmount: commission.commissionAmount,
+        providerEarnings: commission.providerEarnings,
+        commissionStatus: commission.commissionStatus,
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
         history: [webhookHistoryEntry("PAYMENT_CAPTURED", paymentId)],
         createdAt: now,
         updatedAt: now
       });
+      transaction.create(commissionRef, commission);
       transaction.update(paymentRef, {
         status: "VERIFIED",
         paymentStatus: "PAID",
@@ -164,5 +209,170 @@ export async function processRazorpayBookingWebhook({
     });
     transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
     return { status: "failed" };
+  });
+}
+
+async function processRazorpayQuotationWebhook({
+  db,
+  FieldValue,
+  event,
+  eventId,
+  rawBody,
+  paymentId,
+  orderId,
+  amountPaise,
+  orderDocument
+}) {
+  const paymentOrder = orderDocument.data();
+  const quotationId = paymentOrder.quotationId || orderDocument.id;
+  const bookingId = paymentOrder.bookingId;
+  if (typeof quotationId !== "string" || !quotationId
+    || typeof bookingId !== "string" || !bookingId) {
+    return { status: "unmatched" };
+  }
+
+  const eventKey = createHash("sha256")
+    .update(typeof eventId === "string" && eventId.trim() ? eventId : rawBody)
+    .digest("hex");
+  const eventRef = db.doc(`razorpayWebhookEvents/${eventKey}`);
+  const orderRef = orderDocument.ref;
+  const quotationRef = db.doc(`quotations/${quotationId}`);
+  const paymentRef = db.doc(`quotationPayments/${quotationId}`);
+  const bookingRef = db.doc(`bookings/${bookingId}`);
+  const transactionRef = db.doc(`transactions/${bookingId}`);
+  const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const bookingSnapshot = await bookingRef.get();
+  if (!bookingSnapshot.exists) return { status: "unmatched" };
+  const categoryRef = await resolveBookingCategoryRef(db, bookingSnapshot.data());
+
+  return db.runTransaction(async transaction => {
+    const [
+      eventSnapshot, orderSnapshot, quotationSnapshot, paymentSnapshot,
+      currentBookingSnapshot, categorySnapshot, commissionSnapshot, transactionSnapshot
+    ] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(orderRef),
+      transaction.get(quotationRef),
+      transaction.get(paymentRef),
+      transaction.get(bookingRef),
+      transaction.get(categoryRef),
+      transaction.get(commissionRef),
+      transaction.get(transactionRef)
+    ]);
+    if (eventSnapshot.exists) return { status: "duplicate" };
+
+    const eventRecord = {
+      eventId: eventKey,
+      event,
+      orderId,
+      paymentId,
+      status: "IGNORED",
+      processedAt: FieldValue.serverTimestamp()
+    };
+    if (!orderSnapshot.exists || !quotationSnapshot.exists || !currentBookingSnapshot.exists) {
+      transaction.create(eventRef, eventRecord);
+      return { status: "ignored" };
+    }
+
+    const order = orderSnapshot.data();
+    const quotation = quotationSnapshot.data();
+    const booking = currentBookingSnapshot.data();
+    if (order.orderId !== orderId || order.quotationId !== quotationId
+      || order.bookingId !== bookingId || order.userId !== quotation.customerId
+      || order.amountPaise !== amountPaise || order.currency !== "INR"
+      || Math.round(Number(quotation.grandTotal) * 100) !== amountPaise
+      || quotation.bookingId !== bookingId || quotation.status !== "ACCEPTED"
+      || quotation.paymentMethod !== "Online" || quotation.paymentStatus !== "UNPAID"
+      || (booking.bookingType === "DIRECT"
+        && (booking.status !== "ACCEPTED" || booking.acceptedQuotationId !== quotationId
+          || booking.paymentMethod !== "Online" || booking.paymentStatus !== "PENDING"
+          || booking.amount !== quotation.grandTotal))
+      || !["CREATED", "VERIFYING"].includes(order.status)
+      || (order.status === "VERIFYING" && order.verificationPaymentId !== paymentId)
+      || !categorySnapshot.exists || commissionSnapshot.exists
+      || (booking.categoryId && booking.categoryId !== categoryRef.id)
+      || (booking.bookingType === "DIRECT" && transactionSnapshot.exists)) {
+      transaction.create(eventRef, eventRecord);
+      return { status: "ignored" };
+    }
+
+    const now = FieldValue.serverTimestamp();
+    const commission = buildBookingCommission({
+      booking,
+      category: { ...categorySnapshot.data(), id: categorySnapshot.id },
+      bookingId,
+      paymentId,
+      amountPaise,
+      createdAt: now
+    });
+    transaction.update(quotationRef, {
+      paymentStatus: "PAID",
+      paidAt: now,
+      updatedAt: now
+    });
+    if (booking.bookingType === "DIRECT") {
+      transaction.update(bookingRef, {
+        status: "CONFIRMED",
+        paymentStatus: "PAID",
+        updatedAt: now
+      });
+      transaction.create(transactionRef, {
+        bookingId,
+        quotationId,
+        userId: quotation.customerId,
+        customerName: booking.customerName,
+        providerId: booking.providerId,
+        providerName: booking.providerName,
+        amount: quotation.grandTotal,
+        currency: "INR",
+        paymentMethod: "Online",
+        gateway: "razorpay",
+        status: "PAID",
+        categoryId: commission.categoryId,
+        serviceCategory: commission.serviceCategory,
+        serviceAmount: commission.serviceAmount,
+        commissionPercentage: commission.commissionPercentage,
+        commissionAmount: commission.commissionAmount,
+        providerEarnings: commission.providerEarnings,
+        commissionStatus: commission.commissionStatus,
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        history: [webhookHistoryEntry("PAYMENT_CAPTURED", paymentId)],
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    transaction.create(paymentRef, {
+      quotationId,
+      bookingId,
+      userId: quotation.customerId,
+      providerId: quotation.providerId,
+      amount: quotation.grandTotal,
+      currency: "INR",
+      paymentMethod: "Online",
+      gateway: "razorpay",
+      status: "PAID",
+      categoryId: commission.categoryId,
+      serviceCategory: commission.serviceCategory,
+      serviceAmount: commission.serviceAmount,
+      commissionPercentage: commission.commissionPercentage,
+      commissionAmount: commission.commissionAmount,
+      providerEarnings: commission.providerEarnings,
+      commissionStatus: commission.commissionStatus,
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+      history: [webhookHistoryEntry("PAYMENT_CAPTURED", paymentId)],
+      createdAt: now,
+      updatedAt: now
+    });
+    transaction.create(commissionRef, commission);
+    transaction.update(orderRef, {
+      status: "VERIFIED",
+      verificationPaymentId: paymentId,
+      verifiedAt: now,
+      updatedAt: now
+    });
+    transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
+    return { status: "processed" };
   });
 }
