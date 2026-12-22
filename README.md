@@ -84,6 +84,8 @@ The backend is in `server/` and runs as a regular Node.js service; it does not u
 
    For local credentials, download a service-account JSON from Firebase Console → Project settings → Service accounts. Place it in the backend directory as `server/serviceAccountKey.json` (next to `server/index.js`) and set `FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json` in `server/.env`. The local backend defaults to port `3001`; Render supplies its own `PORT` and `FIREBASE_SERVICE_ACCOUNT_PATH` environment settings, which take precedence over `.env`. On Render, upload the service-account JSON as a secret file and set `FIREBASE_SERVICE_ACCOUNT_PATH=/etc/secrets/service-account.json`.
 
+   The backend service account must belong to the same Firebase project as the admin portal. Payout actions verify the signed-in user's `users/{uid}.role` in the backend's Firestore; if the portal accepts the user as an administrator but the API rejects the action, verify the Render service-account secret and that user's role in the project it belongs to.
+
    ```dotenv
    FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json
    ```

@@ -2,7 +2,34 @@ import { auth } from "./firebase-config.js";
 import { PAYMENT_API_BASE_URL } from "./payment-config.js";
 let checkoutScript;
 
-async function paymentApi(path, body) {
+function paymentApiConnectionError(baseUrl, path, error) {
+  console.error("Could not reach the payment API:", {
+    endpoint: path,
+    apiBaseUrl: baseUrl,
+    error
+  });
+  const networkMessage = error instanceof Error && error.message.trim()
+    ? error.message
+    : "Unknown network error";
+  const origin = typeof window !== "undefined" ? window.location.origin : "this website";
+  return new Error(
+    `Could not connect to the payment API at ${baseUrl}: ${networkMessage}. Verify the backend is running and allow ${origin} in FRONTEND_ORIGINS.`
+  );
+}
+
+async function warmPaymentApi(baseUrl) {
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/health`);
+  } catch (error) {
+    throw paymentApiConnectionError(baseUrl, "/health", error);
+  }
+  if (!response.ok) {
+    throw new Error(`The payment backend is unavailable (${response.status}). Please try again shortly.`);
+  }
+}
+
+async function paymentApi(path, body, { warmUp = false } = {}) {
   const baseUrl = String(PAYMENT_API_BASE_URL || "").trim().replace(/\/+$/, "");
   if (!baseUrl) {
     throw new Error("The payment API URL is not configured. Choose Cash on Delivery or contact support.");
@@ -10,6 +37,8 @@ async function paymentApi(path, body) {
   if (!auth?.currentUser) {
     throw new Error("Sign in again before starting payment.");
   }
+
+  if (warmUp) await warmPaymentApi(baseUrl);
 
   const token = await auth.currentUser.getIdToken();
   let response;
@@ -23,17 +52,7 @@ async function paymentApi(path, body) {
       body: JSON.stringify(body)
     });
   } catch (error) {
-    console.error("Could not reach the payment API:", {
-      endpoint: path,
-      apiBaseUrl: baseUrl,
-      error
-    });
-    const networkMessage = error instanceof Error && error.message.trim()
-      ? error.message
-      : "Unknown network error";
-    throw new Error(
-      `Could not connect to the payment API at ${baseUrl}: ${networkMessage}. Check the backend status and allowed website origins.`
-    );
+    throw paymentApiConnectionError(baseUrl, path, error);
   }
 
   let result;
@@ -195,7 +214,11 @@ export async function createPayoutRequest(requestId) {
 }
 
 export async function updateProviderPayout(payoutId, action, paymentDetails = {}) {
-  return paymentApi("/api/payouts/admin-action", { payoutId, action, ...paymentDetails });
+  return paymentApi(
+    "/api/payouts/admin-action",
+    { payoutId, action, ...paymentDetails },
+    { warmUp: true }
+  );
 }
 
 async function openCheckout({ order, description, validStatuses, cancelledMessage, verify }) {
@@ -251,5 +274,5 @@ async function openCheckout({ order, description, validStatuses, cancelledMessag
 }
 
 export async function refundOnlinePayment(bookingId, reason) {
-  return paymentApi("/api/payments/refunds", { bookingId, reason });
+  return paymentApi("/api/payments/refunds", { bookingId, reason }, { warmUp: true });
 }

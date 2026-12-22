@@ -702,9 +702,18 @@ export async function requestProviderPayout(request) {
 export async function administerProviderPayout(request) {
   const adminId = requireUser(request);
   const profile = await db.doc(`users/${adminId}`).get();
+  if (!profile.exists) {
+    throw new ApiError(
+      "permission-denied",
+      "The payment API could not find your SkillConnect profile. Configure its Firebase service account for the same project as the admin portal."
+    );
+  }
   const role = String(profile.data()?.role || "").trim().toLowerCase();
-  if (!profile.exists || !["admin", "administrator"].includes(role)) {
-    throw new ApiError("permission-denied", "Only an administrator can manage provider payouts.");
+  if (!["admin", "administrator"].includes(role)) {
+    throw new ApiError(
+      "permission-denied",
+      "Only an administrator can manage provider payouts. Set users/{uid}.role to admin or administrator in the backend's Firebase project."
+    );
   }
   const payoutId = requireModuleId(request.body?.payoutId, "payout ID");
   return applyProviderPayoutAction({
