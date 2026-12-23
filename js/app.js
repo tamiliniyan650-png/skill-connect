@@ -1,4 +1,4 @@
-import { firebaseEnabled } from "./firebase-config.js";
+import { auth, firebaseEnabled } from "./firebase-config.js";
 
 export function icon(name, size = 18) {
   return `<i data-lucide="${name}" style="width:${size}px;height:${size}px"></i>`;
@@ -64,11 +64,24 @@ export function getSession() {
   try { return JSON.parse(localStorage.getItem("skillconnect_session")) || null; } catch { return null; }
 }
 export function setSession(user) { localStorage.setItem("skillconnect_session",JSON.stringify(user)); }
-export function signOut() { localStorage.removeItem("skillconnect_session"); location.href="../index.html"; }
+export async function signOut() {
+  try {
+    if (auth?.currentUser) {
+      const { signOut: firebaseSignOut } = await import(
+        "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js"
+      );
+      await firebaseSignOut(auth);
+    }
+    localStorage.removeItem("skillconnect_session");
+    location.href = "../index.html";
+  } catch (error) {
+    console.error("Could not sign out of Firebase Authentication:", error);
+    toast("Sign out could not be completed. Please try again.", "error");
+  }
+}
 export function seedIfNeeded() {
   // Provider records live in Firestore. Discard legacy local/demo entries.
   localStorage.removeItem("skillconnect_providers");
-  if (!localStorage.getItem("skillconnect_notifications")) localStorage.setItem("skillconnect_notifications","[]");
   if (!localStorage.getItem("skillconnect_wishlist")) localStorage.setItem("skillconnect_wishlist","[]");
 }
 export function read(key){ try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return[]} }
@@ -85,5 +98,56 @@ export function initShell(role="Customer"){
   mobileBtn?.addEventListener("click",()=>document.querySelector(".sidebar")?.classList.toggle("open"));
   const session=getSession();
   document.querySelectorAll("[data-user-name]").forEach(el=>el.textContent=session?.name||role);
+  if (role === "Customer" || role === "Service Provider") {
+    setupNotificationBell(session);
+  }
+}
+
+function setupNotificationBell(session) {
+  const topbar = document.querySelector(".topbar");
+  if (!topbar) return;
+  let bell = topbar.querySelector("[data-notification-bell]")
+    || topbar.querySelector('a.icon-button[href$="notifications.html"]');
+  if (!bell) {
+    bell = document.createElement("a");
+    bell.className = "icon-button notification-bell";
+    bell.dataset.notificationBell = "";
+    bell.href = "notifications.html";
+    bell.setAttribute("aria-label", "Notifications");
+    bell.innerHTML = '<i data-lucide="bell"></i><span class="notification-badge" data-notification-badge hidden>0</span>';
+    const signout = topbar.querySelector("[data-signout]");
+    if (signout) topbar.insertBefore(bell, signout);
+    else topbar.appendChild(bell);
+  } else {
+    bell.dataset.notificationBell = "";
+    if (!bell.querySelector("[data-notification-badge]")) {
+      const badge = document.createElement("span");
+      badge.className = "notification-badge";
+      badge.dataset.notificationBadge = "";
+      badge.hidden = true;
+      badge.textContent = "0";
+      bell.appendChild(badge);
+    }
+  }
+  refreshIcons();
+  if (!session?.uid) return;
+  let unsubscribe = () => {};
+  let disposed = false;
+  const cleanup = () => {
+    disposed = true;
+    unsubscribe();
+  };
+  window.addEventListener("pagehide", cleanup, { once: true });
+  import("./notifications.js").then(({ watchFirestoreNotifications }) => {
+    if (disposed) return;
+    unsubscribe = watchFirestoreNotifications(session.uid, notifications => {
+      const unread = notifications.filter(item => !item.read).length;
+      const badge = bell.querySelector("[data-notification-badge]");
+      if (!badge) return;
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+      badge.hidden = unread === 0;
+    }, error => console.error("Could not watch notification count:", error));
+    if (disposed) unsubscribe();
+  }).catch(error => console.error("Could not initialize notification bell:", error));
 }
 export function firebaseStatus() { return firebaseEnabled ? "Firebase connected" : "Demo mode - add Firebase config"; }

@@ -144,6 +144,8 @@ test("records paid and captured events and acknowledges duplicate deliveries", a
   assert.equal(db.documents.get("commissions/COMBK123").commissionStatus, "EARNED");
   assert.equal(db.documents.get("commissions/COMBK123").status, "EARNED");
   assert.equal(db.documents.get("paymentOrders/BK123").status, "VERIFIED");
+  assert.equal(db.documents.get("notifications/PAYMENT_COMPLETED_pay_123_customer_1").userId, "customer_1");
+  assert.equal(db.documents.get("notifications/PAYMENT_RECEIVED_pay_123_provider_1").userId, "provider_1");
   assert.deepEqual(await processRazorpayBookingWebhook(input), { status: "duplicate" });
   assert.deepEqual(await processRazorpayBookingWebhook({
     ...input,
@@ -153,6 +155,7 @@ test("records paid and captured events and acknowledges duplicate deliveries", a
   }), { status: "already-paid" });
   assert.equal([...db.documents.keys()].filter(path => path.startsWith("transactions/")).length, 1);
   assert.equal([...db.documents.keys()].filter(path => path.startsWith("commissions/")).length, 1);
+  assert.equal([...db.documents.keys()].filter(path => path.startsWith("notifications/")).length, 2);
 });
 
 test("uses the current category percentage and rounds commission to paise", async () => {
@@ -290,6 +293,16 @@ test("records failed payment attempts without blocking retries", async () => {
   assert.equal(db.documents.get("bookings/BK123").lastPaymentAttemptStatus, "FAILED");
   assert.equal(db.documents.get("paymentOrders/BK123").paymentStatus, "FAILED");
   assert.equal(db.documents.has("commissions/COMBK123"), false);
+  assert.equal(db.documents.get("notifications/PAYMENT_UNSUCCESSFUL_pay_123_customer_1").type, "PAYMENT_FAILED");
+  const repeatedFailure = await processRazorpayBookingWebhook({
+    db,
+    FieldValue: fieldValue,
+    body: eventBody("payment.failed", "failed"),
+    eventId: "evt_failed_duplicate_delivery",
+    rawBody: Buffer.from("failed-duplicate")
+  });
+  assert.deepEqual(repeatedFailure, { status: "failed" });
+  assert.equal([...db.documents.keys()].filter(path => path.startsWith("notifications/")).length, 1);
 });
 
 test("records commission atomically for a captured direct quotation payment", async () => {

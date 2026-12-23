@@ -32,6 +32,15 @@ if (dotenvResult.error && dotenvResult.error.code !== "ENOENT") {
 function initializeFirebaseAdmin() {
   if (getApps().some(app => app.name === "[DEFAULT]")) return;
 
+  if (process.env.NODE_ENV === "test"
+    && process.env.FIRESTORE_EMULATOR_HOST
+    && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    initializeApp({
+      projectId: process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "demo-skillconnect-server-test"
+    });
+    return;
+  }
+
   let stage = "configuration";
   try {
     const serviceAccount = loadFirebaseServiceAccount({
@@ -69,6 +78,27 @@ function initializeFirebaseAdmin() {
 initializeFirebaseAdmin();
 
 const db = getFirestore();
+function trustedNotification({ userId, title, message, type, relatedId, relatedType, actorId, actionUrl, now }) {
+  const id = `${type}_${relatedId}_${actorId}_${userId}`
+    .replace(/[^A-Za-z0-9_-]/g, "_")
+    .slice(0, 500);
+  return {
+    ref: db.doc(`notifications/${id}`),
+    data: {
+      userId,
+      title: String(title).slice(0, 120),
+      message: String(message).slice(0, 500),
+      type,
+      read: false,
+      createdAt: now,
+      updatedAt: now,
+      relatedId: String(relatedId).slice(0, 128),
+      relatedType,
+      actorId,
+      actionUrl
+    }
+  };
+}
 const api = express();
 const PORT = Number(process.env.PORT || 3001);
 const localOrigins = [
@@ -1099,6 +1129,30 @@ export async function verifyRazorpayPayment(request) {
         verifiedAt: now,
         updatedAt: now
       });
+      const customerNotification = trustedNotification({
+        userId: booking.customerId,
+        title: "Payment completed",
+        message: `Payment for booking ${bookingId} was verified successfully.`,
+        type: "PAYMENT_COMPLETED",
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: userId,
+        actionUrl: "/customer/bookings.html",
+        now
+      });
+      const providerNotification = trustedNotification({
+        userId: booking.providerId,
+        title: "Payment received",
+        message: `Payment of ₹${Number(booking.amount).toFixed(2)} was received for booking ${bookingId}.`,
+        type: "PAYMENT_RECEIVED",
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: userId,
+        actionUrl: "/provider/earnings.html",
+        now
+      });
+      transaction.create(customerNotification.ref, customerNotification.data);
+      transaction.create(providerNotification.ref, providerNotification.data);
     });
     const finalBooking = await bookingRef.get();
     return {
@@ -1521,6 +1575,30 @@ export async function verifyQuotationRazorpayPayment(request) {
         verifiedAt: now,
         updatedAt: now
       });
+      const customerNotification = trustedNotification({
+        userId: quotation.customerId,
+        title: "Payment completed",
+        message: `Payment for quotation ${quotationId} was verified successfully.`,
+        type: "PAYMENT_COMPLETED",
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: userId,
+        actionUrl: "/customer/quotations.html",
+        now
+      });
+      const providerNotification = trustedNotification({
+        userId: quotation.providerId,
+        title: "Payment received",
+        message: `Payment of ₹${Number(quotation.grandTotal).toFixed(2)} was received for quotation ${quotationId}.`,
+        type: "PAYMENT_RECEIVED",
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: userId,
+        actionUrl: "/provider/earnings.html",
+        now
+      });
+      transaction.create(customerNotification.ref, customerNotification.data);
+      transaction.create(providerNotification.ref, providerNotification.data);
     });
     return { status: "PAID", quotationId };
   } catch (error) {

@@ -1,21 +1,14 @@
-import { read, write, getSession } from "./app.js";
 import { auth, db } from "./firebase-config.js";
 import {
-  collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp,
-  updateDoc, where
+  collection, doc, onSnapshot, query, serverTimestamp,
+  setDoc, updateDoc, where
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 
-export function notificationItems() {
-  const session=getSession();
-  return read("skillconnect_notifications").filter(n=>!n.userId||n.userId===session?.uid||n.userId==="all").sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-}
-export function unreadCount(){ return notificationItems().filter(n=>!n.read).length; }
-export function markAllRead(){
-  const items=read("skillconnect_notifications");
-  const session=getSession();
-  items.forEach(n=>{ if(n.userId===session?.uid||n.userId==="all") n.read=true; });
-  write("skillconnect_notifications",items);
+function createdAtMillis(value) {
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  const parsed = new Date(value || 0).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 export function watchFirestoreNotifications(uid, onUpdate, onError = console.error) {
@@ -33,11 +26,11 @@ export function watchFirestoreNotifications(uid, onUpdate, onError = console.err
     unsubscribeSnapshot = onSnapshot(
       query(
         collection(db, "notifications"),
-        where("userId", "==", uid),
-        orderBy("createdAt", "desc"),
-        limit(100)
+        where("userId", "==", uid)
       ),
-      snapshot => onUpdate(snapshot.docs.map(item => ({ ...item.data(), id: item.id }))),
+      snapshot => onUpdate(snapshot.docs
+        .map(item => ({ ...item.data(), id: item.id }))
+        .sort((a, b) => createdAtMillis(b.createdAt) - createdAtMillis(a.createdAt))),
       onError
     );
   }, onError);
@@ -57,4 +50,43 @@ export async function markFirestoreNotificationsRead(notifications) {
     read: true,
     updatedAt: serverTimestamp()
   })));
+}
+
+export async function createChatNotification({ conversation, message, senderName }) {
+  if (!auth || !db) throw new Error("Firebase is not initialized.");
+  await auth.authStateReady();
+  const sender = auth.currentUser;
+  if (!sender || sender.uid !== message.senderId) {
+    throw new Error("The signed-in account does not match the message sender.");
+  }
+  if (!conversation
+    || conversation.conversationId !== message.conversationId
+    || ![conversation.customerId, conversation.providerId].includes(sender.uid)) {
+    throw new Error("The message conversation participants could not be verified.");
+  }
+  const recipientId = sender.uid === conversation.customerId
+    ? conversation.providerId
+    : conversation.customerId;
+  if (message.receiverId !== recipientId || recipientId === sender.uid) {
+    throw new Error("The message recipient could not be verified.");
+  }
+  const cleanSenderName = String(senderName || "SkillConnect user").trim().slice(0, 100);
+  const preview = String(message.message || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  if (!preview) throw new Error("A chat notification requires a message preview.");
+  const notificationId = `CHAT_MESSAGE_${conversation.conversationId}_${message.id}`;
+  const recipientRole = recipientId === conversation.customerId ? "customer" : "provider";
+  await setDoc(doc(db, "notifications", notificationId), {
+    userId: recipientId,
+    title: `New message from ${cleanSenderName}`,
+    message: preview,
+    type: "CHAT_MESSAGE",
+    read: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    relatedId: conversation.conversationId,
+    relatedType: "CHAT",
+    actorId: sender.uid,
+    actionUrl: `../${recipientRole}/chat.html?conversationId=${encodeURIComponent(conversation.conversationId)}`,
+    messageId: message.id
+  });
 }

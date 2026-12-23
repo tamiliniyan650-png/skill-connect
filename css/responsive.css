@@ -29,8 +29,9 @@
   .sidebar-nav a { justify-content:flex-start; }
   .topbar { padding:0 16px; }
   .dashboard-content { padding:18px 14px; }
-  .chat-layout { grid-template-columns:1fr; height:calc(100vh - 110px); }
-  .chat-list { display:none; }
+  .chat-layout { grid-template-columns:1fr; grid-template-rows:minmax(110px,30%) minmax(0,1fr); height:calc(100vh - 110px); }
+  .chat-list { display:block; border-right:0; border-bottom:1px solid var(--border); }
+  .chat-messages { padding:14px; }
 }
 @media (max-width: 480px) {
   .grid-3, .grid-4, .stat-grid, .steps { grid-template-columns:1fr; }

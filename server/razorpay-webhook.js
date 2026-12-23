@@ -74,18 +74,22 @@ export async function processRazorpayBookingWebhook({
   const paymentRef = orderDocument.ref;
   const initialBookingSnapshot = await bookingRef.get();
   if (!initialBookingSnapshot.exists) return { status: "unmatched" };
+  const failureNotificationRef = failedEvent
+    ? db.doc(`notifications/PAYMENT_UNSUCCESSFUL_${paymentId}_${initialBookingSnapshot.data().customerId}`)
+    : null;
   const categoryRef = successfulEvent
     ? await resolveBookingCategoryRef(db, initialBookingSnapshot.data())
     : null;
 
   return db.runTransaction(async transaction => {
-    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot] = await Promise.all([
+    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot, failureNotificationSnapshot] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(paymentRef),
       transaction.get(bookingRef),
       transaction.get(transactionRef),
       categoryRef ? transaction.get(categoryRef) : Promise.resolve(null),
-      successfulEvent ? transaction.get(commissionRef) : Promise.resolve(null)
+      successfulEvent ? transaction.get(commissionRef) : Promise.resolve(null),
+      failureNotificationRef ? transaction.get(failureNotificationRef) : Promise.resolve(null)
     ]);
 
     if (eventSnapshot.exists) return { status: "duplicate" };
@@ -185,6 +189,34 @@ export async function processRazorpayBookingWebhook({
         updatedAt: now
       });
       transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
+      const customerNotificationRef = db.doc(`notifications/PAYMENT_COMPLETED_${paymentId}_${booking.customerId}`);
+      const providerNotificationRef = db.doc(`notifications/PAYMENT_RECEIVED_${paymentId}_${booking.providerId}`);
+      transaction.create(customerNotificationRef, {
+        userId: booking.customerId,
+        title: "Payment completed",
+        message: `Payment for booking ${bookingId} was verified successfully.`,
+        type: "PAYMENT_COMPLETED",
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: booking.customerId,
+        actionUrl: "/customer/bookings.html"
+      });
+      transaction.create(providerNotificationRef, {
+        userId: booking.providerId,
+        title: "Payment received",
+        message: `Payment of ₹${Number(booking.amount).toFixed(2)} was received for booking ${bookingId}.`,
+        type: "PAYMENT_RECEIVED",
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: booking.customerId,
+        actionUrl: "/provider/earnings.html"
+      });
       return { status: "processed" };
     }
 
@@ -207,6 +239,21 @@ export async function processRazorpayBookingWebhook({
       lastPaymentStatus: "FAILED",
       updatedAt: now
     });
+    if (!failureNotificationSnapshot?.exists) {
+      transaction.create(failureNotificationRef, {
+        userId: booking.customerId,
+        title: "Payment unsuccessful",
+        message: `Payment for booking ${bookingId} failed. Please retry from My Bookings.`,
+        type: "PAYMENT_FAILED",
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: booking.customerId,
+        actionUrl: "/customer/bookings.html"
+      });
+    }
     transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
     return { status: "failed" };
   });
@@ -371,6 +418,32 @@ async function processRazorpayQuotationWebhook({
       verificationPaymentId: paymentId,
       verifiedAt: now,
       updatedAt: now
+    });
+    transaction.create(db.doc(`notifications/PAYMENT_COMPLETED_${paymentId}_${quotation.customerId}`), {
+      userId: quotation.customerId,
+      title: "Payment completed",
+      message: `Payment for quotation ${quotationId} was verified successfully.`,
+      type: "PAYMENT_COMPLETED",
+      read: false,
+      createdAt: now,
+      updatedAt: now,
+      relatedId: paymentId,
+      relatedType: "PAYMENT",
+      actorId: quotation.customerId,
+      actionUrl: "/customer/quotations.html"
+    });
+    transaction.create(db.doc(`notifications/PAYMENT_RECEIVED_${paymentId}_${quotation.providerId}`), {
+      userId: quotation.providerId,
+      title: "Payment received",
+      message: `Payment of ₹${Number(quotation.grandTotal).toFixed(2)} was received for quotation ${quotationId}.`,
+      type: "PAYMENT_RECEIVED",
+      read: false,
+      createdAt: now,
+      updatedAt: now,
+      relatedId: paymentId,
+      relatedType: "PAYMENT",
+      actorId: quotation.customerId,
+      actionUrl: "/provider/earnings.html"
     });
     transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
     return { status: "processed" };

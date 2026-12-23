@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "test": "node --test"
+    "test": "firebase emulators:exec --config ../firebase.json --only auth,firestore --project demo-skillconnect-server-test \"node --test\""
   },
   "dependencies": {
     "cors": "^2.8.5",

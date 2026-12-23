@@ -1,2 +1,202 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Provider messages</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html">SkillConnect</a><nav class="sidebar-nav"><a href="dashboard.html">Overview</a><a href="appointments.html">Appointments</a><a class="active" href="chat.html">Messages</a></nav></aside><main class="dashboard-main"><header class="topbar"><strong>Customer messages</strong></header><section class="dashboard-content"><div class="chat-layout"><aside class="chat-list" id="chatList"></aside><section class="chat-window"><div class="chat-messages" id="chatMessages"><div class="empty-state">Select a conversation</div></div><form class="chat-compose" id="chatForm"><input class="input" id="chatInput" placeholder="Write a reply..." required><button class="btn btn-primary">Send</button></form></section></div></section></main></div>
-<script type="module">import{initShell,read,getSession}from"../js/app.js";import{requireAuth}from"../js/guards.js";import{getConversations,sendMessage}from"../js/chat.js";const s=requireAuth(["Service Provider"]);if(s){initShell("Service Provider");let active=null;function render(){const cs=getConversations();document.getElementById("chatList").innerHTML=cs.length?cs.map(c=>`<div class="chat-item" data-id="${c.id}"><strong>Customer</strong><p class="muted" style="font-size:12px">${c.messages.at(-1)?.text||"No messages"}</p></div>`).join(""):"<div class='empty-state'>No conversations</div>";document.querySelectorAll("[data-id]").forEach(x=>x.onclick=()=>{active=cs.find(c=>c.id===x.dataset.id);renderMessages()})}function renderMessages(){if(!active)return;document.getElementById("chatMessages").innerHTML=active.messages.map(m=>`<div class="message ${m.sender===getSession().uid?"mine":""}">${m.text}</div>`).join("")}document.getElementById("chatForm").onsubmit=e=>{e.preventDefault();if(!active)return alert("Select a conversation");sendMessage(active.id,document.getElementById("chatInput").value);document.getElementById("chatInput").value="";active=getConversations().find(c=>c.id===active.id);renderMessages();render()};render()}</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Customer messages</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>Appointments</span></a>
+        <a class="active" href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar">
+        <button class="icon-button" data-menu aria-label="Open menu"><i data-lucide="menu"></i></button>
+        <strong>Customer messages</strong>
+        <button class="icon-button" data-signout aria-label="Sign out"><i data-lucide="log-out"></i></button>
+      </header>
+      <section class="dashboard-content">
+        <div class="chat-layout">
+          <aside class="chat-list" id="chatList"><div class="empty-state">Loading conversations...</div></aside>
+          <section class="chat-window" aria-label="Conversation">
+            <div class="chat-messages" id="chatMessages"><div class="empty-state">Select a conversation</div></div>
+            <form class="chat-compose" id="chatForm">
+              <input class="input" id="chatInput" maxlength="4000" placeholder="Write a reply..." autocomplete="off" required disabled>
+              <button class="btn btn-primary" type="submit" disabled><i data-lucide="send"></i><span>Send</span></button>
+            </form>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initShell, refreshIcons, toast } from "../js/app.js";
+    import { requireAuth } from "../js/guards.js";
+    import {
+      markMessagesRead, migrateLegacyConversations, sendMessage,
+      watchConversations, watchMessages
+    } from "../js/chat.js";
+
+    const session = requireAuth(["Service Provider"]);
+    if (session) {
+      initShell("Service Provider");
+      const list = document.getElementById("chatList");
+      const messagePane = document.getElementById("chatMessages");
+      const form = document.getElementById("chatForm");
+      const input = document.getElementById("chatInput");
+      const requestedConversationId = new URLSearchParams(location.search).get("conversationId");
+      const pendingReadIds = new Set();
+      let conversations = [];
+      let activeConversation = null;
+      let stopMessageWatch = () => {};
+      let stopConversationWatch = () => {};
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+      const asDate = value => value?.toDate ? value.toDate()
+        : typeof value === "string" || typeof value === "number" ? new Date(value)
+          : new Date(NaN);
+      const formatMessageTime = value => {
+        const date = asDate(value);
+        return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], {
+          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+        });
+      };
+
+      function renderList() {
+        list.innerHTML = conversations.length ? conversations.map(conversation => `
+          <div class="chat-item ${activeConversation?.id === conversation.id ? "active" : ""}"
+            data-conversation-id="${escapeHtml(conversation.id)}" role="button" tabindex="0">
+            <strong>${escapeHtml(conversation.customerName || "Customer")}</strong>
+            <p class="muted chat-preview">${escapeHtml(conversation.lastMessage || "No messages yet")}</p>
+          </div>`).join("") : '<div class="empty-state">No customer conversations yet.</div>';
+        list.querySelectorAll("[data-conversation-id]").forEach(item => {
+          const open = () => selectConversation(item.dataset.conversationId);
+          item.addEventListener("click", open);
+          item.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              open();
+            }
+          });
+        });
+      }
+
+      function renderMessages(messages) {
+        if (!messages.length) {
+          messagePane.innerHTML = '<div class="empty-state">No messages yet. Send a reply to begin.</div>';
+          return;
+        }
+        messagePane.innerHTML = messages.map(message => {
+          const mine = message.senderId === session.uid;
+          const senderName = mine
+            ? session.name || "You"
+            : activeConversation?.customerName || "Customer";
+          return `<div class="message ${mine ? "mine" : ""}">
+            <span class="chat-sender">${escapeHtml(senderName)}</span>
+            <div class="chat-message-text">${escapeHtml(message.message)}</div>
+            <small class="chat-message-meta">${escapeHtml(formatMessageTime(message.createdAt))}${mine ? ` · ${message.read ? "Read" : "Sent"}` : ""}</small>
+          </div>`;
+        }).join("");
+        messagePane.scrollTop = messagePane.scrollHeight;
+        const unread = messages.filter(message =>
+          message.receiverId === session.uid && !message.read && !pendingReadIds.has(message.id)
+        );
+        unread.forEach(message => pendingReadIds.add(message.id));
+        if (unread.length) {
+          markMessagesRead(unread, session.uid).catch(error => {
+            console.error("Could not mark incoming chat messages as read:", error);
+            toast("Messages loaded, but their read status could not be updated.", "error");
+          });
+        }
+      }
+
+      function selectConversation(conversationId) {
+        const selected = conversations.find(item => item.id === conversationId);
+        if (!selected) return;
+        activeConversation = selected;
+        stopMessageWatch();
+        input.disabled = false;
+        form.querySelector('button[type="submit"]').disabled = false;
+        renderList();
+        messagePane.innerHTML = '<div class="empty-state">Loading messages...</div>';
+        stopMessageWatch = watchMessages(conversationId, session.uid, renderMessages, error => {
+          console.error("Could not load chat messages:", error);
+          messagePane.innerHTML = '<div class="empty-state">Messages could not be loaded.</div>';
+          toast("This conversation could not be loaded.", "error");
+        });
+      }
+
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (!activeConversation || !text) return;
+        const sendButton = form.querySelector('button[type="submit"]');
+        sendButton.disabled = true;
+        try {
+          const result = await sendMessage(activeConversation.id, text);
+          input.value = "";
+          if (result.notificationError) {
+            toast("Message sent, but its notification could not be saved.", "error");
+          }
+        } catch (error) {
+          console.error("Could not send chat message:", error);
+          toast(error.message || "Message could not be sent.", "error");
+        } finally {
+          sendButton.disabled = false;
+          input.focus();
+        }
+      });
+
+      window.addEventListener("pagehide", () => {
+        stopMessageWatch();
+        stopConversationWatch();
+      }, { once: true });
+
+      try {
+        const migration = await migrateLegacyConversations();
+        if (migration.imported || migration.skipped || migration.errors.length) {
+          toast(
+            `Chat migration: ${migration.imported} imported, ${migration.alreadyPresent} already present, ${migration.skipped} skipped. Local messages were kept.`,
+            migration.errors.length ? "error" : "success"
+          );
+        }
+        migration.errors.forEach(error => console.error("Legacy chat migration failed:", error));
+      } catch (error) {
+        console.error("Could not migrate local chat history:", error);
+        toast("Chat migration could not finish. Local messages were kept; try again later.", "error");
+      }
+
+      stopConversationWatch = watchConversations(session.uid, "Service Provider", items => {
+        conversations = items;
+        if (activeConversation) {
+          activeConversation = conversations.find(item => item.id === activeConversation.id) || null;
+        }
+        renderList();
+        if (activeConversation && !document.querySelector("#chatMessages .message")) {
+          selectConversation(activeConversation.id);
+        }
+        if (!activeConversation && requestedConversationId) {
+          selectConversation(requestedConversationId);
+        }
+      }, error => {
+        console.error("Could not watch provider conversations:", error);
+        list.innerHTML = '<div class="empty-state">Conversations could not be loaded.</div>';
+        toast("Conversations could not be loaded.", "error");
+      });
+      refreshIcons();
+    }
+  </script>
+</body>
+</html>

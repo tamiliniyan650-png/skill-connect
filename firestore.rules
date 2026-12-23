@@ -345,15 +345,28 @@ service cloud.firestore {
           || get(bookingPath).data.status == 'ACCEPTED');
     }
 
-    function validQuotationNotification(data) {
+    function validQuotationNotification(data, notificationId) {
       let quotationPath = /databases/$(database)/documents/quotations/$(data.quotationId);
+      let notificationPath = /databases/$(database)/documents/notifications/$(notificationId);
+      let quotation = getAfter(quotationPath).data;
+      let sent = data.type == 'QUOTATION_SENT'
+        && !exists(quotationPath)
+        && quotation.status == 'SENT'
+        && quotation.providerId == request.auth.uid
+        && data.userId == quotation.customerId;
+      let answered = data.type in ['QUOTATION_ACCEPTED', 'QUOTATION_REJECTED']
+        && quotation.status == (data.type == 'QUOTATION_ACCEPTED' ? 'ACCEPTED' : 'REJECTED')
+        && quotation.customerId == request.auth.uid
+        && data.userId == quotation.providerId;
       return data.keys().hasAll([
           'userId', 'title', 'message', 'type', 'quotationId',
-          'bookingId', 'actorId', 'read', 'createdAt'
+          'bookingId', 'actorId', 'read', 'createdAt', 'updatedAt',
+          'relatedId', 'relatedType', 'actionUrl'
         ])
         && data.keys().hasOnly([
           'userId', 'title', 'message', 'type', 'quotationId',
-          'bookingId', 'actorId', 'read', 'createdAt'
+          'bookingId', 'actorId', 'read', 'createdAt',
+          'updatedAt', 'relatedId', 'relatedType', 'actionUrl'
         ])
         && data.userId is string
         && data.title is string
@@ -367,29 +380,219 @@ service cloud.firestore {
         && data.actorId == request.auth.uid
         && data.read == false
         && data.createdAt == request.time
-        && existsAfter(quotationPath)
-        && (
-          (!exists(quotationPath)
-            && data.type == 'QUOTATION_SENT'
-            && getAfter(quotationPath).data.status == 'SENT'
-            && getAfter(quotationPath).data.providerId == request.auth.uid
-            && data.userId == getAfter(quotationPath).data.customerId
-            && data.bookingId == getAfter(quotationPath).data.bookingId)
-          || (exists(quotationPath)
-            && get(quotationPath).data.status == 'SENT'
-            && getAfter(quotationPath).data.status == 'ACCEPTED'
-            && data.type == 'QUOTATION_ACCEPTED'
-            && getAfter(quotationPath).data.customerId == request.auth.uid
-            && data.userId == getAfter(quotationPath).data.providerId
-            && data.bookingId == getAfter(quotationPath).data.bookingId)
-          || (exists(quotationPath)
-            && get(quotationPath).data.status == 'SENT'
-            && getAfter(quotationPath).data.status == 'REJECTED'
-            && data.type == 'QUOTATION_REJECTED'
-            && getAfter(quotationPath).data.customerId == request.auth.uid
-            && data.userId == getAfter(quotationPath).data.providerId
-            && data.bookingId == getAfter(quotationPath).data.bookingId)
-        );
+        && data.updatedAt == request.time
+        && data.relatedId == data.quotationId
+        && data.relatedType == 'QUOTATION'
+        && data.actionUrl is string
+        && data.actionUrl.size() <= 500
+        && !exists(notificationPath)
+        && ((data.type == 'QUOTATION_SENT'
+              && notificationId == 'QUOTATION_SENT_' + data.quotationId
+                + '_' + data.actorId + '_' + data.userId)
+          || (data.type in ['QUOTATION_ACCEPTED', 'QUOTATION_REJECTED']
+              && notificationId == data.type + '_' + data.quotationId
+                + '_' + data.actorId + '_' + data.userId))
+        && data.bookingId == quotation.bookingId
+        && (sent || answered);
+    }
+
+    function validNotificationFields(data) {
+      return data.keys().hasAll([
+          'userId', 'title', 'message', 'type', 'read', 'createdAt',
+          'updatedAt', 'relatedId', 'relatedType', 'actorId', 'actionUrl'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'message', 'type', 'read', 'createdAt',
+          'updatedAt', 'relatedId', 'relatedType', 'actorId', 'actionUrl'
+        ])
+        && data.userId is string
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && data.message is string
+        && data.message.size() <= 500
+        && data.type is string
+        && data.type.size() <= 80
+        && data.read == false
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.relatedId is string
+        && data.relatedId.size() <= 128
+        && data.relatedType is string
+        && data.relatedType.size() <= 40
+        && data.actorId == request.auth.uid
+        && data.actionUrl is string
+        && data.actionUrl.size() <= 500;
+    }
+
+    function validBookingNotification(data, notificationId) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(data.relatedId);
+      let booking = getAfter(bookingPath).data;
+      let isCreated = data.type == 'BOOKING_CREATED'
+        && booking.status == 'PENDING'
+        && request.auth.uid == booking.customerId
+        && data.userId == booking.providerId;
+      let isStatusUpdate = data.type == 'BOOKING_' + booking.status
+        && booking.status in [
+          'ACCEPTED', 'REJECTED', 'CANCELLED', 'CONFIRMED',
+          'IN_PROGRESS', 'COMPLETED', 'DISPUTED'
+        ]
+        && ((request.auth.uid == booking.customerId
+            && data.userId == booking.providerId)
+          || (request.auth.uid == booking.providerId
+            && data.userId == booking.customerId));
+      let expectedId = data.type == 'BOOKING_CREATED'
+        ? 'BOOKING_CREATED_' + data.relatedId + '_' + data.actorId + '_' + data.userId
+        : data.type + '_' + data.relatedId + '_' + data.actorId;
+      return validNotificationFields(data)
+        && data.relatedType == 'BOOKING'
+        && existsAfter(bookingPath)
+        && booking.customerId is string
+        && booking.providerId is string
+        && notificationId == expectedId
+        && (isCreated || isStatusUpdate);
+    }
+
+    function validChatNotification(data, notificationId) {
+      let conversationPath = /databases/$(database)/documents/conversations/$(data.relatedId);
+      let messagePath = /databases/$(database)/documents/conversations/$(data.relatedId)/messages/$(data.messageId);
+      let conversation = get(conversationPath).data;
+      let message = get(messagePath).data;
+      let recipientRole = data.userId == conversation.customerId ? 'customer' : 'provider';
+      return data.keys().hasAll([
+          'userId', 'title', 'message', 'type', 'read', 'createdAt',
+          'updatedAt', 'relatedId', 'relatedType', 'actorId', 'actionUrl', 'messageId'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'message', 'type', 'read', 'createdAt',
+          'updatedAt', 'relatedId', 'relatedType', 'actorId', 'actionUrl', 'messageId'
+        ])
+        && data.userId is string
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && data.message is string
+        && data.message.size() > 0
+        && data.message.size() <= 500
+        && data.type == 'CHAT_MESSAGE'
+        && data.read == false
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.relatedId is string
+        && data.relatedId.size() <= 300
+        && data.relatedType == 'CHAT'
+        && data.actorId == request.auth.uid
+        && data.messageId is string
+        && data.actionUrl == '../' + recipientRole + '/chat.html?conversationId=' + data.relatedId
+        && notificationId == 'CHAT_MESSAGE_' + data.relatedId + '_' + data.messageId
+        && exists(conversationPath)
+        && exists(messagePath)
+        && conversation.conversationId == data.relatedId
+        && message.conversationId == data.relatedId
+        && message.messageId == data.messageId
+        && message.messageType == 'text'
+        && message.senderId == request.auth.uid
+        && message.receiverId == data.userId
+        && data.userId in [conversation.customerId, conversation.providerId]
+        && data.actorId in [conversation.customerId, conversation.providerId]
+        && data.userId != data.actorId;
+    }
+
+    function validConversationCreate(data, conversationId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let bookingPath = /databases/$(database)/documents/bookings/$(data.bookingId);
+      return data.keys().hasAll([
+          'conversationId', 'customerId', 'providerId', 'bookingId',
+          'participants', 'customerName', 'providerName', 'lastMessage',
+          'lastMessageAt', 'lastMessageId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'conversationId', 'customerId', 'providerId', 'bookingId',
+          'participants', 'customerName', 'providerName', 'lastMessage',
+          'lastMessageAt', 'lastMessageId', 'createdAt'
+        ])
+        && data.conversationId == conversationId
+        && data.customerId == request.auth.uid
+        && exists(userPath)
+        && get(userPath).data.role == 'Customer'
+        && data.providerId is string
+        && data.providerId != request.auth.uid
+        && providerApproved(data.providerId)
+        && data.bookingId is string
+        && data.bookingId.size() <= 132
+        && (data.bookingId == ''
+          || (exists(bookingPath)
+            && get(bookingPath).data.customerId == data.customerId
+            && get(bookingPath).data.providerId == data.providerId))
+        && data.participants == [data.customerId, data.providerId]
+        && data.customerName is string
+        && data.customerName.size() > 0
+        && data.customerName.size() <= 120
+        && data.providerName is string
+        && data.providerName.size() > 0
+        && data.providerName.size() <= 120
+        && data.lastMessage == ''
+        && data.lastMessageAt == request.time
+        && data.lastMessageId == ''
+        && data.createdAt == request.time;
+    }
+
+    function validConversationLastMessage(conversationId, data) {
+      let messagePath = /databases/$(database)/documents/conversations/$(conversationId)/messages/$(data.lastMessageId);
+      let message = getAfter(messagePath).data;
+      return data.lastMessage is string
+        && data.lastMessage.size() > 0
+        && data.lastMessage.size() <= 4000
+        && data.lastMessageId is string
+        && data.lastMessageId.size() > 0
+        && data.lastMessageAt == request.time
+        && existsAfter(messagePath)
+        && message.conversationId == conversationId
+        && message.messageId == data.lastMessageId
+        && message.senderId == request.auth.uid
+        && message.message == data.lastMessage
+        && message.createdAt is timestamp
+        && message.createdAt <= request.time;
+    }
+
+    function validChatMessage(data, conversationId, messageId) {
+      let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
+      let conversation = get(conversationPath).data;
+      let legacy = data.messageType == 'legacy';
+      return exists(conversationPath)
+        && data.keys().hasAll([
+          'conversationId', 'senderId', 'receiverId', 'message',
+          'messageId', 'createdAt', 'read', 'messageType'
+        ])
+        && (legacy
+          ? data.keys().hasOnly([
+            'conversationId', 'senderId', 'receiverId', 'message', 'messageId',
+            'createdAt', 'read', 'messageType', 'legacyMessageId'
+          ])
+          : data.keys().hasOnly([
+            'conversationId', 'senderId', 'receiverId', 'message', 'messageId',
+            'createdAt', 'read', 'messageType'
+          ]))
+        && request.auth.uid in [conversation.customerId, conversation.providerId]
+        && data.conversationId == conversationId
+        && data.messageId == messageId
+        && data.senderId == request.auth.uid
+        && data.receiverId == (request.auth.uid == conversation.customerId
+          ? conversation.providerId : conversation.customerId)
+        && data.message is string
+        && data.message.size() > 0
+        && data.message.size() <= 4000
+        && data.createdAt is timestamp
+        && data.read is bool
+        && (legacy
+          ? data.read == false
+            && data.createdAt <= request.time
+            && data.legacyMessageId is string
+            && data.legacyMessageId.matches('^[A-Za-z0-9_-]{1,120}$')
+            && messageId == 'legacy_' + conversationId + '_' + data.legacyMessageId
+          : data.messageType == 'text'
+            && data.read == false
+            && data.createdAt == request.time);
     }
 
     function validNewTransaction(data, transactionId) {
@@ -1269,30 +1472,51 @@ service cloud.firestore {
     }
 
     match /notifications/{id} {
-      allow read, update: if signedIn()
+      allow read: if signedIn()
         && (resource.data.userId == request.auth.uid || admin());
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'updatedAt'])
+        && request.resource.data.read is bool
+        && request.resource.data.updatedAt == request.time;
       allow create: if signedIn()
-        && validQuotationNotification(request.resource.data);
+        && (validQuotationNotification(request.resource.data, id)
+          || validBookingNotification(request.resource.data, id)
+          || validChatNotification(request.resource.data, id));
       allow delete: if admin();
     }
 
     match /conversations/{conversationId} {
       allow read: if signedIn()
-        && request.auth.uid in [resource.data.customerId, resource.data.providerId];
+        && (resource == null || request.auth.uid in resource.data.participants);
       allow create: if signedIn()
-        && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.providerId is string
-        && providerApproved(request.resource.data.providerId);
+        && validConversationCreate(request.resource.data, conversationId);
       allow update: if signedIn()
         && request.auth.uid in [resource.data.customerId, resource.data.providerId]
-        && (request.auth.uid != resource.data.providerId || providerApproved(request.auth.uid));
+        && (request.auth.uid != resource.data.providerId || providerApproved(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessage', 'lastMessageAt', 'lastMessageId'
+        ])
+        && request.resource.data.customerId == resource.data.customerId
+        && request.resource.data.providerId == resource.data.providerId
+        && request.resource.data.participants == resource.data.participants
+        && validConversationLastMessage(conversationId, request.resource.data);
+      allow delete: if false;
 
       match /messages/{messageId} {
-        allow read, create: if signedIn()
-          && request.auth.uid in [
-            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId,
-            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerId
-          ];
+        allow read: if signedIn()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants.hasAny([request.auth.uid]);
+        allow create: if signedIn()
+          && validChatMessage(request.resource.data, conversationId, messageId);
+        allow update: if signedIn()
+          && resource.data.conversationId == conversationId
+          && resource.data.receiverId == request.auth.uid
+          && resource.data.read == false
+          && request.resource.data.read == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        allow delete: if false;
       }
     }
 

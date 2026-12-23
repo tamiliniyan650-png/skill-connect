@@ -111,6 +111,19 @@ async function seedDirectBooking() {
     status: "ACTIVE",
     updatedAt: serverTimestamp()
   });
+  bookingBatch.set(doc(customerDb, "notifications", `BOOKING_CREATED_${bookingId}_${customerId}_${providerId}`), {
+    userId: providerId,
+    title: "New booking request",
+    message: `${booking.customerName} requested a visit.`,
+    type: "BOOKING_CREATED",
+    read: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    relatedId: bookingId,
+    relatedType: "BOOKING",
+    actorId: customerId,
+    actionUrl: "../provider/appointments.html"
+  });
   await assertSucceeds(bookingBatch.commit());
   return {
     customerId,
@@ -125,15 +138,34 @@ async function seedDirectBooking() {
 }
 
 async function acceptDirectBooking(fixture) {
-  await assertSucceeds(updateDoc(doc(fixture.providerDb, "bookings", fixture.bookingId), {
+  const batch = writeBatch(fixture.providerDb);
+  batch.update(doc(fixture.providerDb, "bookings", fixture.bookingId), {
     status: "ACCEPTED",
     updatedAt: serverTimestamp()
-  }));
+  });
+  batch.set(doc(fixture.providerDb, "notifications", `BOOKING_ACCEPTED_${fixture.bookingId}_${fixture.providerId}`), {
+    userId: fixture.customerId,
+    title: "Booking accepted",
+    message: `Booking ${fixture.bookingId} was accepted.`,
+    type: "BOOKING_ACCEPTED",
+    read: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    relatedId: fixture.bookingId,
+    relatedType: "BOOKING",
+    actorId: fixture.providerId,
+    actionUrl: "../customer/bookings.html"
+  });
+  await assertSucceeds(batch.commit());
 }
 
 async function sendDirectQuotation(fixture, paymentMethod = null) {
   const quotationRef = doc(fixture.providerDb, "quotations", fixture.quotationId);
-  const notificationRef = doc(fixture.providerDb, "notifications", `notice-${fixture.quotationId}`);
+  const notificationRef = doc(
+    fixture.providerDb,
+    "notifications",
+    `QUOTATION_SENT_${fixture.quotationId}_${fixture.providerId}_${fixture.customerId}`
+  );
   const batch = writeBatch(fixture.providerDb);
   batch.set(quotationRef, {
     id: fixture.quotationId,
@@ -158,9 +190,13 @@ async function sendDirectQuotation(fixture, paymentMethod = null) {
     type: "QUOTATION_SENT",
     quotationId: fixture.quotationId,
     bookingId: fixture.bookingId,
+    relatedId: fixture.quotationId,
+    relatedType: "QUOTATION",
     actorId: fixture.providerId,
     read: false,
-    createdAt: serverTimestamp()
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    actionUrl: "../customer/quotations.html"
   });
   await assertSucceeds(batch.commit());
 
@@ -174,18 +210,26 @@ async function sendDirectQuotation(fixture, paymentMethod = null) {
     acceptedQuotationId: fixture.quotationId,
     updatedAt: serverTimestamp()
   });
-  response.set(doc(fixture.customerDb, "notifications", `accepted-${fixture.quotationId}`), {
+  await assertSucceeds(response.commit());
+  await assertSucceeds(setDoc(doc(
+    fixture.customerDb,
+    "notifications",
+    `QUOTATION_ACCEPTED_${fixture.quotationId}_${fixture.customerId}_${fixture.providerId}`
+  ), {
     userId: fixture.providerId,
     title: "Quotation accepted",
     message: "The customer accepted this quotation.",
     type: "QUOTATION_ACCEPTED",
     quotationId: fixture.quotationId,
     bookingId: fixture.bookingId,
+    relatedId: fixture.quotationId,
+    relatedType: "QUOTATION",
     actorId: fixture.customerId,
     read: false,
-    createdAt: serverTimestamp()
-  });
-  await assertSucceeds(response.commit());
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    actionUrl: "../provider/quotations.html"
+  }));
 
   if (paymentMethod) {
     const paymentChoice = writeBatch(fixture.customerDb);
@@ -202,6 +246,23 @@ async function sendDirectQuotation(fixture, paymentMethod = null) {
       updatedAt: serverTimestamp()
     });
     if (paymentMethod === "Cash") {
+      paymentChoice.set(doc(
+        fixture.customerDb,
+        "notifications",
+        `BOOKING_CONFIRMED_${fixture.bookingId}_${fixture.customerId}`
+      ), {
+        userId: fixture.providerId,
+        title: "Booking confirmed",
+        message: `Booking ${fixture.bookingId} is confirmed for cash payment.`,
+        type: "BOOKING_CONFIRMED",
+        read: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        relatedId: fixture.bookingId,
+        relatedType: "BOOKING",
+        actorId: fixture.customerId,
+        actionUrl: "../provider/appointments.html"
+      });
       paymentChoice.set(doc(fixture.customerDb, "transactions", fixture.bookingId), {
         bookingId: fixture.bookingId,
         quotationId: fixture.quotationId,
@@ -256,25 +317,34 @@ async function createQuotation(fixture, quotationId) {
 async function respondWithNotification(fixture, quotationId, status) {
   const batch = writeBatch(fixture.customerDb);
   const quotationRef = doc(fixture.customerDb, "quotations", quotationId);
-  const notificationRef = doc(fixture.customerDb, "notifications", `notice-${quotationId}`);
   const notificationType = `QUOTATION_${status}`;
-  batch.update(quotationRef, {
-    status,
-    ...(status === "ACCEPTED" ? { acceptedAt: serverTimestamp() } : { rejectedAt: serverTimestamp() }),
-    updatedAt: serverTimestamp()
-  });
-  batch.set(notificationRef, {
+  const notificationRef = doc(
+    fixture.customerDb,
+    "notifications",
+    `${notificationType}_${quotationId}_${fixture.customerId}_${fixture.providerId}`
+  );
+  const notification = {
     userId: fixture.providerId,
     title: `Quotation ${status.toLowerCase()}`,
     message: `The customer ${status.toLowerCase()} this quotation.`,
     type: notificationType,
     quotationId,
     bookingId: fixture.bookingId,
+    relatedId: quotationId,
+    relatedType: "QUOTATION",
     actorId: fixture.customerId,
     read: false,
-    createdAt: serverTimestamp()
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    actionUrl: "../provider/quotations.html"
+  };
+  batch.update(quotationRef, {
+    status,
+    ...(status === "ACCEPTED" ? { acceptedAt: serverTimestamp() } : { rejectedAt: serverTimestamp() }),
+    updatedAt: serverTimestamp()
   });
   await assertSucceeds(batch.commit());
+  await assertSucceeds(setDoc(notificationRef, notification));
 }
 
 before(async () => {
@@ -292,7 +362,7 @@ after(async () => {
 test("providers can send linked quotations and only participants can read them", async () => {
   const fixture = await seedFixture();
   const quotationId = `quote-${fixtureNumber}`;
-  const notificationId = `notice-${quotationId}`;
+  const notificationId = `QUOTATION_SENT_${quotationId}_${fixture.providerId}_${fixture.customerId}`;
   const batch = writeBatch(fixture.providerDb);
   batch.set(doc(fixture.providerDb, "quotations", quotationId), quotation(fixture, quotationId));
   batch.set(doc(fixture.providerDb, "notifications", notificationId), {
@@ -302,9 +372,13 @@ test("providers can send linked quotations and only participants can read them",
     type: "QUOTATION_SENT",
     quotationId,
     bookingId: fixture.bookingId,
+    relatedId: quotationId,
+    relatedType: "QUOTATION",
     actorId: fixture.providerId,
     read: false,
-    createdAt: serverTimestamp()
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    actionUrl: "../customer/quotations.html"
   });
   await assertSucceeds(batch.commit());
   const quoteSnapshot = await assertSucceeds(getDoc(doc(fixture.customerDb, "quotations", quotationId)));

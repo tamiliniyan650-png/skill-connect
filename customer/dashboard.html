@@ -9,11 +9,15 @@ import { requireAuth } from "../js/guards.js";
 import { recommendations } from "../js/recommendations.js";
 import { listFeaturedProviders, providerImageUrl } from "../js/providers.js";
 import { watchCustomerBookings } from "../js/booking.js";
+import { watchConversations } from "../js/chat.js";
 const session = requireAuth(["Customer"]);
 if (session) {
   initShell("Customer");
   document.getElementById("wishlist").textContent = read("skillconnect_wishlist").length;
-  document.getElementById("messages").textContent = read("skillconnect_conversations").filter(item => item.customerId === session.uid).length;
+  const stopConversationWatch = watchConversations(session.uid, "Customer", conversations => {
+    document.getElementById("messages").textContent = conversations.length;
+  }, error => console.error("Could not load customer conversations:", error));
+  window.addEventListener("pagehide", stopConversationWatch, { once: true });
   const recent = document.getElementById("recentBookings");
   watchCustomerBookings(session.uid, bookings => {
     document.getElementById("upcoming").textContent = bookings.filter(item => ["PENDING", "ACCEPTED", "CONFIRMED", "IN_PROGRESS"].includes(item.status)).length;

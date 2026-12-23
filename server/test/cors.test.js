@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.FRONTEND_ORIGINS = "https://skillconnect.example";
+process.env.NODE_ENV = "test";
+process.env.GCLOUD_PROJECT = "demo-skillconnect-server-test";
+process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8080";
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= "127.0.0.1:9099";
 const { serverApp } = await import("../index.js");
 
 test("keeps local origins allowed alongside configured deployed origins", async t => {

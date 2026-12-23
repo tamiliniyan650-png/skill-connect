@@ -297,9 +297,17 @@
             toast("Already in your wishlist", "success");
           }
         });
-        document.getElementById("chat").addEventListener("click", () => {
-          openConversation(provider.uid);
-          location.href = "chat.html";
+        document.getElementById("chat").addEventListener("click", async () => {
+          const button = document.getElementById("chat");
+          button.disabled = true;
+          try {
+            const conversation = await openConversation(provider.uid, { providerName: provider.name });
+            location.href = `chat.html?conversationId=${encodeURIComponent(conversation.id)}`;
+          } catch (error) {
+            console.error("Could not open provider conversation:", error);
+            toast(error.message || "Conversation could not be opened.", "error");
+            button.disabled = false;
+          }
         });
 
         const lightbox = document.getElementById("galleryLightbox");
