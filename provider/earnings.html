@@ -40,7 +40,7 @@
         <article class="card" style="margin-top:24px">
           <div class="card-body">
             <h2>Payout details</h2>
-            <p class="muted">Only you can view and update these details. They are copied to a payout request for the administrator to process.</p>
+            <p class="muted">Only you can edit these details. If you request a withdrawal, the payout destination is included for authorized administrators to process.</p>
             <form id="payoutDetailsForm" class="form-grid">
               <div class="field">
                 <label for="payoutMethod">Preferred method</label>
@@ -56,7 +56,7 @@
               <div class="field full" id="bankFields" hidden>
                 <div class="form-grid">
                   <div class="field"><label for="accountName">Account holder name</label><input class="input" id="accountName" maxlength="100" autocomplete="name"></div>
-                  <div class="field"><label for="accountNumber">Account number</label><input class="input" id="accountNumber" inputmode="numeric" maxlength="34" autocomplete="off"></div>
+                  <div class="field"><label for="accountNumber">Account number</label><input class="input" id="accountNumber" type="password" inputmode="numeric" maxlength="34" autocomplete="new-password" placeholder="Leave blank to keep the saved number"></div>
                   <div class="field"><label for="ifsc">IFSC</label><input class="input" id="ifsc" maxlength="11" autocapitalize="characters" autocomplete="off"></div>
                 </div>
               </div>
@@ -127,9 +127,11 @@
       const payoutDetailsAreSaved = () => {
         if (!settings || settings.paymentMethod !== $("payoutMethod").value) return false;
         if (settings.paymentMethod === "UPI") return settings.upiId === $("upiId").value.trim();
+        const accountNumber = $("accountNumber").value.replace(/\s/g, "");
         return settings.accountName === $("accountName").value.trim()
-          && settings.accountNumber === $("accountNumber").value.replace(/\s/g, "")
-          && settings.ifsc === $("ifsc").value.trim().toUpperCase();
+          && settings.ifsc === $("ifsc").value.trim().toUpperCase()
+          && (!accountNumber || settings.accountNumber === accountNumber)
+          && Boolean(settings.accountNumber);
       };
       const renderPayoutHistory = () => {
         const rows = payouts.slice().sort((a, b) =>
@@ -189,7 +191,7 @@
         $("bankFields").hidden = !isBank;
         $("upiFields").hidden = isBank;
         $("accountName").required = isBank;
-        $("accountNumber").required = isBank;
+        $("accountNumber").required = isBank && !(settings?.paymentMethod === "BANK" && settings.accountNumber);
         $("ifsc").required = isBank;
         $("upiId").required = !isBank;
       };
@@ -213,7 +215,8 @@
               providerId: session.uid,
               paymentMethod,
               accountName: $("accountName").value.trim(),
-              accountNumber: $("accountNumber").value.replace(/\s/g, ""),
+              accountNumber: $("accountNumber").value.replace(/\s/g, "")
+                || (settings?.paymentMethod === "BANK" ? settings.accountNumber : ""),
               ifsc: $("ifsc").value.trim().toUpperCase(),
               updatedAt: serverTimestamp()
             };
@@ -266,7 +269,7 @@
           $("payoutMethod").value = settings.paymentMethod;
           $("upiId").value = settings.upiId || "";
           $("accountName").value = settings.accountName || "";
-          $("accountNumber").value = settings.accountNumber || "";
+          $("accountNumber").value = "";
           $("ifsc").value = settings.ifsc || "";
         }
         renderPayoutMethod();

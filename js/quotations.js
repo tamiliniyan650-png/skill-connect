@@ -1,5 +1,6 @@
 import { auth, db } from "./firebase-config.js";
 import { collectQuotationOnlinePayment } from "./payments.js";
+import { createActivityNotification } from "./notifications.js";
 import {
   collection, doc, onSnapshot, query, runTransaction, serverTimestamp,
   setDoc, where, writeBatch
@@ -78,11 +79,6 @@ export async function sendQuotation(booking, items, labourCharge = 0) {
     grandTotal
   } = normalizeQuotation(items, labourCharge);
   const quotationRef = doc(collection(db, "quotations"));
-  const notificationRef = doc(
-    db,
-    "notifications",
-    `QUOTATION_SENT_${quotationRef.id}_${user.uid}_${booking.customerId}`
-  );
   const now = serverTimestamp();
   const providerName = String(booking.providerName || "Service Provider").trim().slice(0, 120);
   const customerName = String(booking.customerName || "Customer").trim().slice(0, 120);
@@ -103,22 +99,12 @@ export async function sendQuotation(booking, items, labourCharge = 0) {
     createdAt: now,
     updatedAt: now
   });
-  batch.set(notificationRef, {
-    userId: booking.customerId,
-    title: "New quotation received",
-    message: `${providerName} sent you a quotation for booking ${booking.id}.`,
-    type: "QUOTATION_SENT",
-    read: false,
-    createdAt: now,
-    updatedAt: now,
-    relatedId: quotationRef.id,
-    relatedType: "QUOTATION",
-    quotationId: quotationRef.id,
-    bookingId: booking.id,
-    actorId: user.uid,
-    actionUrl: "../customer/quotations.html"
-  });
   await batch.commit();
+  try {
+    await createActivityNotification("QUOTATION_SENT", quotationRef.id);
+  } catch (error) {
+    throw new Error(`The quotation was saved, but the customer could not be notified: ${error.message}`);
+  }
   return quotationRef.id;
 }
 
@@ -156,35 +142,16 @@ export async function respondToQuotation(quotationId, response) {
         updatedAt: now
       });
     }
-    const notificationRef = doc(
-      db,
-      "notifications",
-      `QUOTATION_${response}_${quotationId}_${user.uid}_${quotation.providerId}`
-    );
     return {
-      ref: notificationRef,
-      data: {
-      userId: quotation.providerId,
-      title: response === "ACCEPTED" ? "Quotation accepted" : "Quotation rejected",
-      message: `${quotation.customerName} ${response.toLowerCase()} your quotation for booking ${quotation.bookingId}.`,
       type: `QUOTATION_${response}`,
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-      relatedId: quotationId,
-      relatedType: "QUOTATION",
-      quotationId,
-      bookingId: quotation.bookingId,
-      actorId: user.uid,
-      actionUrl: "../provider/quotations.html"
-      }
+      resourceId: quotationId
     };
   });
   try {
-    await setDoc(notification.ref, notification.data);
+    await createActivityNotification(notification.type, notification.resourceId);
   } catch (error) {
     console.error("Quotation response saved, but its notification could not be written:", error);
-    throw new Error("Your quotation response was saved, but the provider could not be notified. Refresh before trying again.");
+    throw new Error(`Your quotation response was saved, but the provider could not be notified: ${error.message}`);
   }
 }
 
@@ -198,7 +165,7 @@ export async function chooseQuotationPayment(quotation, paymentMethod) {
   }
   if (quotation.paymentMethod === paymentMethod) return;
   const quotationRef = doc(db, "quotations", quotation.id);
-  await runTransaction(db, async transaction => {
+  const confirmedBookingId = await runTransaction(db, async transaction => {
     const quotationSnapshot = await transaction.get(quotationRef);
     if (!quotationSnapshot.exists()) throw new Error("This quotation is no longer available.");
     const currentQuotation = quotationSnapshot.data();
@@ -231,23 +198,6 @@ export async function chooseQuotationPayment(quotation, paymentMethod) {
         updatedAt: now
       });
       if (paymentMethod === "Cash") {
-        transaction.set(doc(
-          db,
-          "notifications",
-          `BOOKING_CONFIRMED_${booking.id}_${user.uid}`
-        ), {
-          userId: booking.providerId,
-          title: "Booking confirmed",
-          message: `Booking ${booking.id} is confirmed for cash payment.`,
-          type: "BOOKING_CONFIRMED",
-          read: false,
-          createdAt: now,
-          updatedAt: now,
-          relatedId: booking.id,
-          relatedType: "BOOKING",
-          actorId: user.uid,
-          actionUrl: "../provider/appointments.html"
-        });
         transaction.set(ledgerRef, {
           bookingId: booking.id,
           quotationId: quotation.id,
@@ -271,7 +221,15 @@ export async function chooseQuotationPayment(quotation, paymentMethod) {
       paymentStatus: paymentMethod === "Cash" ? "PENDING_COLLECTION" : "UNPAID",
       updatedAt: serverTimestamp()
     });
+    return booking.bookingType === "DIRECT" && paymentMethod === "Cash" ? booking.id : "";
   });
+  if (confirmedBookingId) {
+    try {
+      await createActivityNotification("BOOKING_CONFIRMED", confirmedBookingId);
+    } catch (error) {
+      throw new Error(`Your payment choice was saved, but the provider could not be notified: ${error.message}`);
+    }
+  }
 }
 
 export async function payQuotationOnline(quotation) {

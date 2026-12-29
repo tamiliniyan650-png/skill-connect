@@ -80,14 +80,15 @@
           .sort((a, b) => dateValue(b.createdAt) - dateValue(a.createdAt));
         container.innerHTML = notifications.length
           ? notifications.map(item => `<article class="notification-row ${item.read ? "" : "unread"}" data-notification-id="${escapeHtml(item.id)}">
-              <div class="notification-row-head"><span class="notification-type-icon"><i data-lucide="${notificationIcon(item.type)}"></i></span><div><strong>${escapeHtml(item.title)}</strong><span class="notification-state ${item.read ? "is-read" : ""}">${item.read ? "Read" : "Unread"}</span></div></div>
+              <div class="notification-row-head"><span class="notification-type-icon"><i data-lucide="${notificationIcon(item.type)}"></i></span><div><strong>${escapeHtml(item.title)}</strong><span class="notification-state ${item.read ? "is-read" : ""}">${item.isAnnouncement ? "Platform announcement" : item.read ? "Read" : "Unread"}</span></div></div>
               <p class="muted">${escapeHtml(item.message)}</p>
-              <div class="notification-row-foot"><small class="muted">${escapeHtml(dateValue(item.createdAt).toLocaleString())}</small>${item.read ? "" : `<button class="btn btn-sm btn-outline" type="button" data-mark-read="${escapeHtml(item.id)}">Mark as read</button>`}<button class="btn btn-sm btn-outline" type="button" data-open-notification="${escapeHtml(item.id)}">Open</button></div>
+              <div class="notification-row-foot"><small class="muted">${escapeHtml(dateValue(item.createdAt).toLocaleString())}</small>${item.read || item.isAnnouncement ? "" : `<button class="btn btn-sm btn-outline" type="button" data-mark-read="${escapeHtml(item.id)}">Mark as read</button>`}${item.isAnnouncement ? "" : `<button class="btn btn-sm btn-outline" type="button" data-open-notification="${escapeHtml(item.id)}">Open</button>`}</div>
             </article>`).join("")
           : `<div class="empty-state">${activeFilter === "unread" ? "No unread notifications." : activeFilter === "read" ? "No read notifications yet." : "You are all caught up."}</div>`;
         refreshIcons();
       }
       function notificationIcon(type) {
+        if (String(type).includes("ANNOUNCEMENT")) return "megaphone";
         if (String(type).includes("CHAT")) return "message-circle";
         if (String(type).includes("PAYMENT")) return "credit-card";
         if (String(type).includes("QUOTATION")) return "file-text";

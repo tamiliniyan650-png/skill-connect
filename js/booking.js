@@ -1,6 +1,7 @@
 import { formatTime, getSession, getTimeSlotRange, weekdayForDate } from "./app.js";
 import { auth, db } from "./firebase-config.js";
 import { getApprovedProvider } from "./providers.js";
+import { createActivityNotification } from "./notifications.js";
 import {
   collection, doc, getDoc, onSnapshot, query, runTransaction, serverTimestamp, where
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
@@ -114,7 +115,6 @@ export async function createBooking(provider, form) {
     legacyTime(time)
   ));
   const providerRef = doc(db, "providers", approvedProvider.uid);
-  const notificationRef = doc(db, "notifications", `BOOKING_CREATED_${bookingId}_${user.uid}_${approvedProvider.uid}`);
   const booking = {
     id: bookingId,
     bookingType: "DIRECT",
@@ -159,21 +159,12 @@ export async function createBooking(provider, form) {
       status: "ACTIVE",
       updatedAt: serverTimestamp()
     });
-    const now = serverTimestamp();
-    transactionWriter.set(notificationRef, {
-      userId: approvedProvider.uid,
-      title: "New booking request",
-      message: `${booking.customerName} requested a visit on ${date} from ${time} to ${endTime} for ${requirements.slice(0, 250)}`,
-      type: "BOOKING_CREATED",
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-      relatedId: bookingId,
-      relatedType: "BOOKING",
-      actorId: user.uid,
-      actionUrl: "../provider/appointments.html"
-    });
   });
+  try {
+    await createActivityNotification("BOOKING_CREATED", bookingId);
+  } catch (error) {
+    throw new Error(`The booking was saved, but the provider could not be notified: ${error.message}`);
+  }
   return booking;
 }
 
@@ -187,7 +178,7 @@ export async function updateBooking(id, status, extra = {}) {
   if (!Object.hasOwn(allowedTransitions, status)) throw new Error("Choose a valid booking status.");
   const bookingRef = doc(db, "bookings", id);
 
-  const result = await runTransaction(db, async transactionWriter => {
+  const outcome = await runTransaction(db, async transactionWriter => {
     const currentSnapshot = await transactionWriter.get(bookingRef);
     if (!currentSnapshot.exists()) throw new Error("Booking not found.");
     const current = currentSnapshot.data();
@@ -227,9 +218,6 @@ export async function updateBooking(id, status, extra = {}) {
       ? doc(db, "quotations", current.acceptedQuotationId) : null;
     const customerUpdate = user.uid === current.customerId;
     const providerUpdate = user.uid === current.providerId;
-    const notificationRef = changedStatus && (customerUpdate || providerUpdate)
-      ? doc(db, "notifications", `BOOKING_${status}_${id}_${user.uid}`)
-      : null;
     const [paymentSnapshot, slotSnapshot, quotationSnapshot] = await Promise.all([
       transactionWriter.get(transactionRef),
       releasesSlot ? transactionWriter.get(slotRef) : Promise.resolve(null),
@@ -243,27 +231,6 @@ export async function updateBooking(id, status, extra = {}) {
       bookingPatch.adminUpdatedBy = user.uid;
     }
     transactionWriter.update(bookingRef, bookingPatch);
-    if (notificationRef) {
-      const recipientId = customerUpdate ? current.providerId : current.customerId;
-      const title = status === "ACCEPTED" ? "Booking accepted"
-        : status === "REJECTED" ? "Booking rejected"
-          : status === "COMPLETED" ? "Work completed"
-            : status === "CANCELLED" ? "Booking cancelled"
-              : "Booking status updated";
-      transactionWriter.set(notificationRef, {
-        userId: recipientId,
-        title,
-        message: `Booking ${id} is now ${String(status).toLowerCase().replaceAll("_", " ")}.`,
-        type: `BOOKING_${status}`,
-        read: false,
-        createdAt: updatedAt,
-        updatedAt,
-        relatedId: id,
-        relatedType: "BOOKING",
-        actorId: user.uid,
-        actionUrl: customerUpdate ? "../provider/appointments.html" : "../customer/bookings.html"
-      });
-    }
     if (acceptedQuotationRef && quotationSnapshot?.exists()
       && quotationSnapshot.data().status === "ACCEPTED"
       && quotationSnapshot.data().paymentStatus !== "PAID") {
@@ -288,9 +255,19 @@ export async function updateBooking(id, status, extra = {}) {
           { action: "VOIDED", by: user.uid, at: new Date().toISOString() }].slice(-25)
       });
     }
-    return { ...current, ...bookingPatch };
+    return {
+      booking: { ...current, ...bookingPatch },
+      notificationType: changedStatus && (customerUpdate || providerUpdate) ? `BOOKING_${status}` : ""
+    };
   });
-  return result;
+  if (outcome.notificationType) {
+    try {
+      await createActivityNotification(outcome.notificationType, id);
+    } catch (error) {
+      throw new Error(`The booking status was saved, but the other participant could not be notified: ${error.message}`);
+    }
+  }
+  return outcome.booking;
 }
 
 export function watchCustomerBookings(uid, onUpdate, onError = console.error) {

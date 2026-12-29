@@ -175,7 +175,7 @@ export async function updateOwnProvider(uid, fields) {
   const permitted = [
     "name", "business", "service", "category", "skills", "experience",
     "location", "description", "image", "phone", "price", "availability",
-    "availabilityHolidays"
+    "availabilityHolidays", "address", "city"
   ];
   const updates = Object.fromEntries(
     Object.entries(fields).filter(([key]) => permitted.includes(key))

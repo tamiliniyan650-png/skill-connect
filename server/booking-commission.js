@@ -32,9 +32,12 @@ export function buildBookingCommission({
   bookingId,
   paymentId,
   amountPaise,
-  createdAt
+  createdAt,
+  commissionPolicy = null
 }) {
-  const rate = Number(category?.commission);
+  const rate = commissionPolicy
+    ? commissionPolicy.active === true ? Number(commissionPolicy.defaultPercentage) : 0
+    : Number(category?.commission);
   if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
     throw invalidCommissionConfiguration("The service category has an invalid commission percentage.");
   }
@@ -66,7 +69,11 @@ export function buildBookingCommission({
     providerAmount: providerEarnings,
     status: "EARNED",
     createdAt,
-    updatedAt: createdAt
+    updatedAt: createdAt,
+    ...(commissionPolicy ? {
+      commissionPolicyEffectiveAt: commissionPolicy.effectiveAt,
+      commissionPolicyActive: commissionPolicy.active === true
+    } : {})
   };
 }
 

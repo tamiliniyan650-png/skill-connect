@@ -149,6 +149,7 @@ export async function updateProviderPayout({
   ApiError,
   payoutId,
   adminId,
+  auditRef,
   action,
   amount,
   paymentMethod,
@@ -188,6 +189,16 @@ export async function updateProviderPayout({
         version: Number(lockSnapshot.data()?.version || 0) + 1,
         updatedAt: now
       });
+      if (auditRef) {
+        transaction.create(auditRef, {
+          adminId,
+          action: `provider_payout_${action.toLowerCase()}`,
+          recordType: "payouts",
+          recordId: payoutId,
+          status: "SUCCESS",
+          createdAt: now
+        });
+      }
       return { id: payoutId, status: action };
     });
   }
@@ -291,6 +302,16 @@ export async function updateProviderPayout({
       payoutId,
       updatedAt: now
     }));
+    if (auditRef) {
+      transaction.create(auditRef, {
+        adminId,
+        action: "provider_payout_paid",
+        recordType: "payouts",
+        recordId: payoutId,
+        status: "SUCCESS",
+        createdAt: now
+      });
+    }
     return { id: payoutId, status: "PAID", amount: paidAmountPaise / 100 };
   });
 }

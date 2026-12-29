@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#030712">
+  <title>Settings | SkillConnect Provider</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/settings.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body data-settings-role="Service Provider">
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav" aria-label="Provider navigation">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>My Bookings</span></a>
+        <a href="profile.html"><i data-lucide="user-round"></i><span>Profile</span></a>
+        <a href="availability.html"><i data-lucide="clock-3"></i><span>Manage Time Slots</span></a>
+        <a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings / Transactions</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a>
+        <a class="active" href="settings.html" aria-current="page"><i data-lucide="settings-2"></i><span>Settings</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button><strong>Provider settings</strong><a class="icon-button" href="notifications.html" aria-label="Notifications"><i data-lucide="bell"></i></a><button class="icon-button" data-signout type="button" aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content settings-content">
+        <div class="settings-page-heading"><h1>Settings</h1><p>Manage your business profile, account security, schedule shortcuts, and payout preferences.</p></div>
+        <div class="settings-layout">
+          <nav class="settings-section-nav" aria-label="Settings sections">
+            <button type="button" data-settings-tab="business" aria-current="page"><i data-lucide="briefcase-business"></i>Business</button>
+            <button type="button" data-settings-tab="password"><i data-lucide="key-round"></i>Password</button>
+            <button type="button" data-settings-tab="availability"><i data-lucide="calendar-clock"></i>Availability</button>
+            <button type="button" data-settings-tab="notifications"><i data-lucide="bell-ring"></i>Notifications</button>
+            <button type="button" data-settings-tab="payments"><i data-lucide="wallet"></i>Payment settings</button>
+            <button type="button" data-settings-tab="security"><i data-lucide="shield-check"></i>Privacy & security</button>
+            <button type="button" data-settings-tab="management"><i data-lucide="user-round-x"></i>Account management</button>
+          </nav>
+          <div class="settings-panels">
+            <section class="settings-panel" data-settings-panel="business">
+              <article class="settings-card">
+                <div class="settings-card-heading"><div><h2>Business information</h2><p>These fields use your existing provider profile. Verification and administrative status cannot be changed here.</p></div></div>
+                <div class="settings-card-body">
+                  <form id="businessForm">
+                    <div class="form-grid">
+                      <div class="field"><label for="businessName">Business name</label><input id="businessName" name="business" maxlength="120" required></div>
+                      <div class="field"><label for="businessPhone">Contact number</label><input id="businessPhone" name="phone" type="tel" maxlength="30"></div>
+                      <div class="field"><label for="businessCategory">Service category</label><input id="businessCategory" name="category" maxlength="100"></div>
+                      <div class="field"><label for="businessExperience">Years of experience</label><input id="businessExperience" name="experience" type="number" min="0" max="80" step="1"></div>
+                      <div class="field"><label for="businessCity">City</label><input id="businessCity" name="city" maxlength="100"></div>
+                      <div class="field"><label for="businessAddress">Business address</label><input id="businessAddress" name="address" maxlength="300"></div>
+                      <div class="field full"><label for="businessDescription">Professional description</label><textarea id="businessDescription" name="description" maxlength="1500" rows="4"></textarea></div>
+                    </div>
+                    <p class="settings-message" id="businessMessage" role="status" aria-live="polite"></p>
+                    <div class="settings-actions"><button class="btn btn-outline" type="reset">Cancel</button><button class="btn btn-primary" type="submit">Save business information</button></div>
+                  </form>
+                </div>
+              </article>
+            </section>
+            <section class="settings-panel" data-settings-panel="password" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Change password</h2><p>Firebase may require recent sign-in verification before changing your password.</p></div></div><div class="settings-card-body">
+                <form id="passwordForm">
+                  <div class="form-grid">
+                    <div class="field full"><label for="currentPassword">Current password</label><div class="settings-password-wrap"><input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required><button class="settings-password-toggle" type="button" data-password-toggle="currentPassword" aria-label="Show current password"><i data-lucide="eye"></i></button></div></div>
+                    <div class="field"><label for="newPassword">New password</label><div class="settings-password-wrap"><input id="newPassword" name="newPassword" type="password" autocomplete="new-password" minlength="8" required><button class="settings-password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show new password"><i data-lucide="eye"></i></button></div><div class="settings-strength" aria-hidden="true"><span id="passwordStrength"></span></div><small class="muted" id="passwordStrengthLabel">Use at least 8 characters.</small></div>
+                    <div class="field"><label for="confirmPassword">Confirm new password</label><div class="settings-password-wrap"><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required><button class="settings-password-toggle" type="button" data-password-toggle="confirmPassword" aria-label="Show confirmation password"><i data-lucide="eye"></i></button></div></div>
+                  </div>
+                  <p class="settings-message" id="passwordMessage" role="status" aria-live="polite"></p>
+                  <div class="settings-actions"><button class="btn btn-primary" type="submit">Update password</button></div>
+                </form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="availability" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Working schedule</h2><p>Your availability and weekly holidays are stored on your provider profile and shared with booking checks.</p></div></div><div class="settings-card-body">
+                <div class="settings-status-grid"><div class="settings-status-item"><span>Configured working days</span><strong id="workingDays">Loading…</strong></div><div class="settings-status-item"><span>Weekly holidays</span><strong id="workingHolidays">Loading…</strong></div></div>
+                <p class="settings-note" style="margin-top:14px">Use the existing time-slot manager to change working hours or holidays. This page does not create a second schedule or overwrite saved slots.</p>
+                <div class="settings-actions"><a class="btn btn-primary" href="availability.html">Manage time slots</a></div>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="notifications" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Notification preferences</h2><p>Turn off routine activity notifications. Security and account-access alerts remain enabled.</p></div></div><div class="settings-card-body">
+                <form id="preferencesForm">
+                  <div class="settings-switch-list">
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>New booking requests</strong><span>When a customer requests your service.</span></span><input type="checkbox" data-preference="newBookingRequests"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Booking confirmations</strong><span>When a booking is confirmed or accepted.</span></span><input type="checkbox" data-preference="bookingConfirmations"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Booking cancellations</strong><span>When a booking is cancelled or rejected.</span></span><input type="checkbox" data-preference="bookingCancellations"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>New quotations</strong><span>Customer responses to quotations you send.</span></span><input type="checkbox" data-preference="newQuotations"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Customer messages</strong><span>New messages in your booking conversations.</span></span><input type="checkbox" data-preference="customerMessages"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Customer reviews</strong><span>New reviews on completed bookings.</span></span><input type="checkbox" data-preference="customerReviews"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Payment updates</strong><span>Payment completion and payout status updates.</span></span><input type="checkbox" data-preference="paymentUpdates"></label>
+                    <label class="settings-switch"><span class="settings-switch-copy"><strong>Platform announcements</strong><span>Important platform news and service announcements.</span></span><input type="checkbox" data-preference="generalAnnouncements"></label>
+                  </div>
+                  <p class="settings-message" id="preferencesMessage" role="status" aria-live="polite"></p>
+                  <div class="settings-actions"><button class="btn btn-outline" type="reset">Cancel</button><button class="btn btn-primary" type="submit">Save preferences</button></div>
+                </form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="payments" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Payout settings</h2><p>Details are stored in the existing providerPayoutSettings record. Saved bank numbers are never displayed here.</p></div></div><div class="settings-card-body">
+                <div class="settings-status-grid"><div class="settings-status-item"><span>Saved payout method</span><strong id="savedPayoutMethod">Loading…</strong></div><div class="settings-status-item"><span>Account details</span><strong id="savedPayoutDetails">Loading…</strong></div></div>
+                <div class="field" style="margin-top:16px"><label for="payoutMethod">Payout method</label><select class="input" id="payoutMethod"><option value="UPI">UPI</option><option value="BANK">Bank account</option></select></div>
+                <form id="payoutForm" style="margin-top:14px">
+                  <div class="form-grid">
+                    <div class="field" id="payoutUpiFields"><label for="payoutUpiId">UPI ID</label><input id="payoutUpiId" name="upiId" maxlength="153" autocomplete="off" placeholder="name@bank"></div>
+                    <div class="field" id="payoutAccountNameField"><label for="payoutAccountName">Account holder name</label><input id="payoutAccountName" name="accountName" maxlength="100" autocomplete="name"></div>
+                    <div class="field" id="payoutAccountNumberField"><label for="payoutAccountNumber">Account number</label><input id="payoutAccountNumber" name="accountNumber" type="password" inputmode="numeric" maxlength="34" autocomplete="new-password" placeholder="Re-enter to replace saved number"></div>
+                    <div class="field" id="payoutIfscField"><label for="payoutIfsc">IFSC</label><input id="payoutIfsc" name="ifsc" maxlength="11" autocapitalize="characters" autocomplete="off"></div>
+                  </div>
+                  <p class="settings-message" id="payoutMessage" role="status" aria-live="polite"></p>
+                  <div class="settings-actions"><button class="btn btn-outline" type="reset">Cancel</button><button class="btn btn-primary" id="savePayout" type="submit">Save payout details</button><a class="btn btn-outline" href="earnings.html">View payout status</a></div>
+                </form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="security" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Privacy & security</h2><p>Account details and administrative status are shown from your signed-in SkillConnect account.</p></div></div><div class="settings-card-body">
+                <div class="settings-status-grid"><div class="settings-status-item"><span>Account status</span><strong id="providerAccountStatus">Loading…</strong></div><div class="settings-status-item"><span>Verification status</span><strong id="providerVerificationStatus">Loading…</strong></div><div class="settings-status-item"><span>Registered email</span><strong id="providerEmail">Loading…</strong></div><div class="settings-status-item"><span>Last sign-in</span><strong id="lastSignIn">Loading…</strong></div></div>
+                <p class="settings-note" style="margin-top:14px">Verification and account status are read-only here. Contact SkillConnect support if the displayed status needs review.</p>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="management" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Account management</h2><p>Account deletion requests require administrator review and do not immediately remove your Firebase account or business/financial history.</p></div></div><div class="settings-card-body">
+                <div class="settings-status-grid"><div class="settings-status-item"><span>Account created</span><strong id="accountCreated">Loading…</strong></div><div class="settings-status-item"><span>Deletion request</span><strong id="deletionStatus">None</strong></div></div>
+                <p class="settings-message" id="deletionMessage" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-danger" id="requestDeletion" type="button">Request account deletion</button></div>
+              </div></article>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog class="settings-dialog" id="deletionDialog">
+    <div class="settings-dialog-body"><h2>Submit account deletion request?</h2><p class="muted">Your provider account remains active until reviewed. This request does not erase bookings, transactions, payout records, or verification history.</p><div class="field"><label for="deletionReason">Reason (optional)</label><textarea id="deletionReason" maxlength="1000" rows="3"></textarea></div><p class="settings-message" id="deletionDialogMessage" role="alert"></p><div class="settings-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-danger" id="confirmDeletion" type="button">Submit request</button></div></div>
+  </dialog>
+  <script type="module" src="../js/settings.js"></script>
+</body>
+</html>

@@ -53,6 +53,110 @@ service cloud.firestore {
             && data.ifsc.matches('^[A-Z]{4}0[A-Z0-9]{6}$')));
     }
 
+    function validNotificationPreferences(data, allowedKeys) {
+      return data is map
+        && data.keys().hasOnly(allowedKeys)
+        && (!data.keys().hasAny(['bookingConfirmations']) || data.bookingConfirmations is bool)
+        && (!data.keys().hasAny(['bookingStatusUpdates']) || data.bookingStatusUpdates is bool)
+        && (!data.keys().hasAny(['quotationNotifications']) || data.quotationNotifications is bool)
+        && (!data.keys().hasAny(['paymentNotifications']) || data.paymentNotifications is bool)
+        && (!data.keys().hasAny(['reviewReminders']) || data.reviewReminders is bool)
+        && (!data.keys().hasAny(['generalAnnouncements']) || data.generalAnnouncements is bool)
+        && (!data.keys().hasAny(['newBookingRequests']) || data.newBookingRequests is bool)
+        && (!data.keys().hasAny(['bookingCancellations']) || data.bookingCancellations is bool)
+        && (!data.keys().hasAny(['newQuotations']) || data.newQuotations is bool)
+        && (!data.keys().hasAny(['customerMessages']) || data.customerMessages is bool)
+        && (!data.keys().hasAny(['customerReviews']) || data.customerReviews is bool)
+        && (!data.keys().hasAny(['paymentUpdates']) || data.paymentUpdates is bool);
+    }
+
+    function validCustomerSettings(uid, data, creating) {
+      return data.keys().hasOnly([
+          'uid', 'notificationPreferences', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.updatedAt == request.time
+        && (!creating || data.createdAt == request.time)
+        && (creating || data.createdAt == resource.data.createdAt)
+        && (!data.keys().hasAny(['notificationPreferences'])
+          || validNotificationPreferences(data.notificationPreferences, [
+            'bookingConfirmations', 'bookingStatusUpdates', 'quotationNotifications',
+            'paymentNotifications', 'reviewReminders', 'generalAnnouncements'
+          ]));
+    }
+
+    function validProviderSettings(uid, data, creating) {
+      return data.keys().hasOnly([
+          'uid', 'notificationPreferences', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.updatedAt == request.time
+        && (!creating || data.createdAt == request.time)
+        && (creating || data.createdAt == resource.data.createdAt)
+        && (!data.keys().hasAny(['notificationPreferences'])
+          || validNotificationPreferences(data.notificationPreferences, [
+            'newBookingRequests', 'bookingConfirmations', 'bookingCancellations',
+            'newQuotations', 'customerMessages', 'customerReviews', 'paymentUpdates',
+            'generalAnnouncements'
+          ]));
+    }
+
+    function validCustomerAddress(data) {
+      return data.keys().hasAll([
+          'label', 'fullAddress', 'city', 'state', 'postalCode',
+          'landmark', 'isDefault', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'label', 'fullAddress', 'city', 'state', 'postalCode',
+          'landmark', 'isDefault', 'createdAt', 'updatedAt'
+        ])
+        && data.label is string && data.label.size() > 0 && data.label.size() <= 40
+        && data.fullAddress is string && data.fullAddress.size() > 0 && data.fullAddress.size() <= 400
+        && data.city is string && data.city.size() > 0 && data.city.size() <= 100
+        && data.state is string && data.state.size() > 0 && data.state.size() <= 100
+        && data.postalCode is string && data.postalCode.size() > 0 && data.postalCode.size() <= 20
+        && data.landmark is string && data.landmark.size() <= 160
+        && data.isDefault is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function notificationPreferenceKey(role, type) {
+      return role == 'Customer'
+        ? (type == 'BOOKING_CONFIRMED' ? 'bookingConfirmations'
+          : (type.matches('^BOOKING_.*$') ? 'bookingStatusUpdates'
+            : (type.matches('^QUOTATION_.*$') ? 'quotationNotifications'
+              : (type in ['PAYMENT_COMPLETED', 'PAYMENT_FAILED'] ? 'paymentNotifications'
+                : (type == 'REVIEW_REMINDER' ? 'reviewReminders'
+                  : (type == 'PLATFORM_ANNOUNCEMENT' ? 'generalAnnouncements' : ''))))))
+        : (role == 'Service Provider'
+          ? (type == 'BOOKING_CREATED' ? 'newBookingRequests'
+            : (type in ['BOOKING_ACCEPTED', 'BOOKING_CONFIRMED'] ? 'bookingConfirmations'
+              : (type in ['BOOKING_CANCELLED', 'BOOKING_REJECTED'] ? 'bookingCancellations'
+                : (type.matches('^QUOTATION_.*$') ? 'newQuotations'
+                  : (type == 'CHAT_MESSAGE' ? 'customerMessages'
+                    : (type == 'CUSTOMER_REVIEW' ? 'customerReviews'
+                      : (type in ['PAYMENT_RECEIVED', 'PAYOUT_APPROVED', 'PAYOUT_REJECTED',
+                          'PAYOUT_PROCESSING', 'PAYOUT_PAID'] ? 'paymentUpdates'
+                        : (type == 'PLATFORM_ANNOUNCEMENT' ? 'generalAnnouncements' : ''))))))))
+          : '');
+    }
+
+    function notificationPreferenceEnabled(uid, type) {
+      let userPath = /databases/$(database)/documents/users/$(uid);
+      let user = get(userPath);
+      let role = user.data.role;
+      let key = notificationPreferenceKey(role, type);
+      let settingsPath = role == 'Customer'
+        ? /databases/$(database)/documents/userSettings/$(uid)
+        : /databases/$(database)/documents/providerSettings/$(uid);
+      return key == ''
+        || !exists(settingsPath)
+        || !get(settingsPath).data.keys().hasAny(['notificationPreferences'])
+        || !get(settingsPath).data.notificationPreferences.keys().hasAny([key])
+        || get(settingsPath).data.notificationPreferences[key] == true;
+    }
+
     function weekdayForDate(dateValue) {
       let parts = dateValue.split('-');
       let year = int(parts[0]);
@@ -846,6 +950,45 @@ service cloud.firestore {
         && verification.data.reviewedBy == request.auth.uid;
     }
 
+    function validCustomerReview(data, reviewId) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(data.bookingId);
+      let booking = get(bookingPath);
+      return data.keys().hasAll([
+          'bookingId', 'customerId', 'customerName', 'providerId', 'providerName',
+          'category', 'rating', 'review', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'customerId', 'customerName', 'providerId', 'providerName',
+          'category', 'rating', 'review', 'createdAt'
+        ])
+        && data.bookingId is string
+        && data.bookingId.size() <= 128
+        && reviewId == 'REV_' + data.bookingId
+        && data.customerId == request.auth.uid
+        && data.customerName is string
+        && data.customerName.size() > 0
+        && data.customerName.size() <= 120
+        && data.providerId is string
+        && data.providerId.size() > 0
+        && data.providerId.size() <= 128
+        && data.providerName is string
+        && data.providerName.size() > 0
+        && data.providerName.size() <= 120
+        && data.category is string
+        && data.category.size() <= 120
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.review is string
+        && data.review.size() > 0
+        && data.review.size() <= 1200
+        && data.createdAt == request.time
+        && exists(bookingPath)
+        && booking.data.customerId == request.auth.uid
+        && booking.data.providerId == data.providerId
+        && booking.data.status == 'COMPLETED';
+    }
+
     match /users/{uid} {
       allow read: if own(uid) || admin();
       allow create: if own(uid)
@@ -855,6 +998,68 @@ service cloud.firestore {
         || (own(uid)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'blocked', 'uid']));
       allow delete: if admin();
+    }
+
+    match /userSettings/{uid} {
+      allow get: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer';
+      allow list: if false;
+      allow create: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer'
+        && validCustomerSettings(uid, request.resource.data, true);
+      allow update: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer'
+        && validCustomerSettings(uid, request.resource.data, false);
+      allow delete: if false;
+    }
+
+    match /providerSettings/{uid} {
+      allow get: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider';
+      allow list: if false;
+      allow create: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+        && validProviderSettings(uid, request.resource.data, true);
+      allow update: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Service Provider'
+        && validProviderSettings(uid, request.resource.data, false);
+      allow delete: if false;
+    }
+
+    match /customerAddresses/{uid}/items/{addressId} {
+      allow get, list: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer';
+      allow create: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer'
+        && validCustomerAddress(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer'
+        && validCustomerAddress(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if own(uid)
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'Customer';
+    }
+
+    match /accountDeletionRequests/{uid} {
+      allow get: if own(uid) || admin();
+      allow list: if admin();
+      allow create, update, delete: if false;
+    }
+
+    match /platformSettings/{settingId} {
+      allow read: if admin();
+      allow write: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if admin();
+      allow write: if false;
+    }
+
+    match /platformAnnouncements/{announcementId} {
+      allow get, list: if signedIn() && resource.data.visible == true;
+      allow create, update, delete: if false;
     }
 
     match /providers/{uid} {
@@ -905,8 +1110,12 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'business', 'service', 'category', 'skills', 'experience',
             'location', 'description', 'image', 'phone', 'price', 'availability',
-            'availabilityHolidays'
+            'availabilityHolidays', 'address', 'city'
           ])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['address'])
+            || (request.resource.data.address is string && request.resource.data.address.size() <= 300))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['city'])
+            || (request.resource.data.city is string && request.resource.data.city.size() <= 100))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['availabilityHolidays'])
             || (request.resource.data.availabilityHolidays is list
               && request.resource.data.availabilityHolidays.size() <= 7
@@ -1481,6 +1690,7 @@ service cloud.firestore {
         && request.resource.data.read is bool
         && request.resource.data.updatedAt == request.time;
       allow create: if signedIn()
+        && notificationPreferenceEnabled(request.resource.data.userId, request.resource.data.type)
         && (validQuotationNotification(request.resource.data, id)
           || validBookingNotification(request.resource.data, id)
           || validChatNotification(request.resource.data, id));
@@ -1522,7 +1732,7 @@ service cloud.firestore {
 
     match /reviews/{id} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
+      allow create: if signedIn() && validCustomerReview(request.resource.data, id);
       allow update, delete: if admin();
     }
   }

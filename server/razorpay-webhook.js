@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { buildBookingCommission, resolveBookingCategoryRef } from "./booking-commission.js";
+import {
+  notificationPreferenceEnabled,
+  resolveEffectiveCommissionPolicy
+} from "./settings-domain.js";
 
 function webhookHistoryEntry(action, paymentId) {
   return {
@@ -71,9 +75,12 @@ export async function processRazorpayBookingWebhook({
   const bookingRef = db.doc(`bookings/${bookingId}`);
   const transactionRef = db.doc(`transactions/${bookingId}`);
   const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const commissionPolicyRef = db.doc("platformSettings/commission");
   const paymentRef = orderDocument.ref;
   const initialBookingSnapshot = await bookingRef.get();
   if (!initialBookingSnapshot.exists) return { status: "unmatched" };
+  const customerSettingsRef = db.doc(`userSettings/${initialBookingSnapshot.data().customerId}`);
+  const providerSettingsRef = db.doc(`providerSettings/${initialBookingSnapshot.data().providerId}`);
   const failureNotificationRef = failedEvent
     ? db.doc(`notifications/PAYMENT_UNSUCCESSFUL_${paymentId}_${initialBookingSnapshot.data().customerId}`)
     : null;
@@ -82,14 +89,17 @@ export async function processRazorpayBookingWebhook({
     : null;
 
   return db.runTransaction(async transaction => {
-    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot, failureNotificationSnapshot] = await Promise.all([
+    const [eventSnapshot, orderSnapshot, bookingSnapshot, paymentSnapshot, categorySnapshot, commissionSnapshot, failureNotificationSnapshot, commissionPolicySnapshot, customerSettingsSnapshot, providerSettingsSnapshot] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(paymentRef),
       transaction.get(bookingRef),
       transaction.get(transactionRef),
       categoryRef ? transaction.get(categoryRef) : Promise.resolve(null),
       successfulEvent ? transaction.get(commissionRef) : Promise.resolve(null),
-      failureNotificationRef ? transaction.get(failureNotificationRef) : Promise.resolve(null)
+      failureNotificationRef ? transaction.get(failureNotificationRef) : Promise.resolve(null),
+      successfulEvent ? transaction.get(commissionPolicyRef) : Promise.resolve(null),
+      transaction.get(customerSettingsRef),
+      successfulEvent ? transaction.get(providerSettingsRef) : Promise.resolve(null)
     ]);
 
     if (eventSnapshot.exists) return { status: "duplicate" };
@@ -145,7 +155,8 @@ export async function processRazorpayBookingWebhook({
         bookingId,
         paymentId,
         amountPaise,
-        createdAt: now
+        createdAt: now,
+        commissionPolicy: resolveEffectiveCommissionPolicy(commissionPolicySnapshot?.data())
       });
       transaction.update(bookingRef, {
         paymentStatus: "PAID",
@@ -191,32 +202,36 @@ export async function processRazorpayBookingWebhook({
       transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
       const customerNotificationRef = db.doc(`notifications/PAYMENT_COMPLETED_${paymentId}_${booking.customerId}`);
       const providerNotificationRef = db.doc(`notifications/PAYMENT_RECEIVED_${paymentId}_${booking.providerId}`);
-      transaction.create(customerNotificationRef, {
-        userId: booking.customerId,
-        title: "Payment completed",
-        message: `Payment for booking ${bookingId} was verified successfully.`,
-        type: "PAYMENT_COMPLETED",
-        read: false,
-        createdAt: now,
-        updatedAt: now,
-        relatedId: paymentId,
-        relatedType: "PAYMENT",
-        actorId: booking.customerId,
-        actionUrl: "/customer/bookings.html"
-      });
-      transaction.create(providerNotificationRef, {
-        userId: booking.providerId,
-        title: "Payment received",
-        message: `Payment of ₹${Number(booking.amount).toFixed(2)} was received for booking ${bookingId}.`,
-        type: "PAYMENT_RECEIVED",
-        read: false,
-        createdAt: now,
-        updatedAt: now,
-        relatedId: paymentId,
-        relatedType: "PAYMENT",
-        actorId: booking.customerId,
-        actionUrl: "/provider/earnings.html"
-      });
+      if (notificationPreferenceEnabled(customerSettingsSnapshot.data(), "Customer", "PAYMENT_COMPLETED")) {
+        transaction.create(customerNotificationRef, {
+          userId: booking.customerId,
+          title: "Payment completed",
+          message: `Payment for booking ${bookingId} was verified successfully.`,
+          type: "PAYMENT_COMPLETED",
+          read: false,
+          createdAt: now,
+          updatedAt: now,
+          relatedId: paymentId,
+          relatedType: "PAYMENT",
+          actorId: booking.customerId,
+          actionUrl: "/customer/bookings.html"
+        });
+      }
+      if (notificationPreferenceEnabled(providerSettingsSnapshot?.data(), "Service Provider", "PAYMENT_RECEIVED")) {
+        transaction.create(providerNotificationRef, {
+          userId: booking.providerId,
+          title: "Payment received",
+          message: `Payment of ₹${Number(booking.amount).toFixed(2)} was received for booking ${bookingId}.`,
+          type: "PAYMENT_RECEIVED",
+          read: false,
+          createdAt: now,
+          updatedAt: now,
+          relatedId: paymentId,
+          relatedType: "PAYMENT",
+          actorId: booking.customerId,
+          actionUrl: "/provider/earnings.html"
+        });
+      }
       return { status: "processed" };
     }
 
@@ -239,7 +254,8 @@ export async function processRazorpayBookingWebhook({
       lastPaymentStatus: "FAILED",
       updatedAt: now
     });
-    if (!failureNotificationSnapshot?.exists) {
+    if (!failureNotificationSnapshot?.exists
+      && notificationPreferenceEnabled(customerSettingsSnapshot.data(), "Customer", "PAYMENT_FAILED")) {
       transaction.create(failureNotificationRef, {
         userId: booking.customerId,
         title: "Payment unsuccessful",
@@ -288,14 +304,18 @@ async function processRazorpayQuotationWebhook({
   const bookingRef = db.doc(`bookings/${bookingId}`);
   const transactionRef = db.doc(`transactions/${bookingId}`);
   const commissionRef = db.doc(`commissions/COM${bookingId}`);
+  const commissionPolicyRef = db.doc("platformSettings/commission");
   const bookingSnapshot = await bookingRef.get();
   if (!bookingSnapshot.exists) return { status: "unmatched" };
+  const customerSettingsRef = db.doc(`userSettings/${bookingSnapshot.data().customerId}`);
+  const providerSettingsRef = db.doc(`providerSettings/${bookingSnapshot.data().providerId}`);
   const categoryRef = await resolveBookingCategoryRef(db, bookingSnapshot.data());
 
   return db.runTransaction(async transaction => {
     const [
       eventSnapshot, orderSnapshot, quotationSnapshot, paymentSnapshot,
-      currentBookingSnapshot, categorySnapshot, commissionSnapshot, transactionSnapshot
+      currentBookingSnapshot, categorySnapshot, commissionSnapshot, transactionSnapshot,
+      commissionPolicySnapshot, customerSettingsSnapshot, providerSettingsSnapshot
     ] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(orderRef),
@@ -304,7 +324,10 @@ async function processRazorpayQuotationWebhook({
       transaction.get(bookingRef),
       transaction.get(categoryRef),
       transaction.get(commissionRef),
-      transaction.get(transactionRef)
+      transaction.get(transactionRef),
+      transaction.get(commissionPolicyRef),
+      transaction.get(customerSettingsRef),
+      transaction.get(providerSettingsRef)
     ]);
     if (eventSnapshot.exists) return { status: "duplicate" };
 
@@ -350,7 +373,8 @@ async function processRazorpayQuotationWebhook({
       bookingId,
       paymentId,
       amountPaise,
-      createdAt: now
+      createdAt: now,
+      commissionPolicy: resolveEffectiveCommissionPolicy(commissionPolicySnapshot.data())
     });
     transaction.update(quotationRef, {
       paymentStatus: "PAID",
@@ -419,32 +443,36 @@ async function processRazorpayQuotationWebhook({
       verifiedAt: now,
       updatedAt: now
     });
-    transaction.create(db.doc(`notifications/PAYMENT_COMPLETED_${paymentId}_${quotation.customerId}`), {
-      userId: quotation.customerId,
-      title: "Payment completed",
-      message: `Payment for quotation ${quotationId} was verified successfully.`,
-      type: "PAYMENT_COMPLETED",
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-      relatedId: paymentId,
-      relatedType: "PAYMENT",
-      actorId: quotation.customerId,
-      actionUrl: "/customer/quotations.html"
-    });
-    transaction.create(db.doc(`notifications/PAYMENT_RECEIVED_${paymentId}_${quotation.providerId}`), {
-      userId: quotation.providerId,
-      title: "Payment received",
-      message: `Payment of ₹${Number(quotation.grandTotal).toFixed(2)} was received for quotation ${quotationId}.`,
-      type: "PAYMENT_RECEIVED",
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-      relatedId: paymentId,
-      relatedType: "PAYMENT",
-      actorId: quotation.customerId,
-      actionUrl: "/provider/earnings.html"
-    });
+    if (notificationPreferenceEnabled(customerSettingsSnapshot.data(), "Customer", "PAYMENT_COMPLETED")) {
+      transaction.create(db.doc(`notifications/PAYMENT_COMPLETED_${paymentId}_${quotation.customerId}`), {
+        userId: quotation.customerId,
+        title: "Payment completed",
+        message: `Payment for quotation ${quotationId} was verified successfully.`,
+        type: "PAYMENT_COMPLETED",
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: quotation.customerId,
+        actionUrl: "/customer/quotations.html"
+      });
+    }
+    if (notificationPreferenceEnabled(providerSettingsSnapshot.data(), "Service Provider", "PAYMENT_RECEIVED")) {
+      transaction.create(db.doc(`notifications/PAYMENT_RECEIVED_${paymentId}_${quotation.providerId}`), {
+        userId: quotation.providerId,
+        title: "Payment received",
+        message: `Payment of ₹${Number(quotation.grandTotal).toFixed(2)} was received for quotation ${quotationId}.`,
+        type: "PAYMENT_RECEIVED",
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        relatedId: paymentId,
+        relatedType: "PAYMENT",
+        actorId: quotation.customerId,
+        actionUrl: "/provider/earnings.html"
+      });
+    }
     transaction.create(eventRef, { ...eventRecord, status: "PROCESSED" });
     return { status: "processed" };
   });

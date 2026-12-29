@@ -97,11 +97,33 @@ export function initShell(role="Customer"){
   document.querySelectorAll("[data-signout]").forEach(el=>el.addEventListener("click",signOut));
   const mobileBtn=document.querySelector("[data-menu]");
   mobileBtn?.addEventListener("click",()=>document.querySelector(".sidebar")?.classList.toggle("open"));
+  setupSettingsNavigation();
   const session=getSession();
   document.querySelectorAll("[data-user-name]").forEach(el=>el.textContent=session?.name||role);
   if (role === "Customer" || role === "Service Provider") {
     setupNotificationBell(session);
   }
+}
+
+function setupSettingsNavigation() {
+  const nav = document.querySelector(".sidebar-nav");
+  if (!nav) return;
+  const href = "settings.html";
+  let link = [...nav.querySelectorAll("a")].find(item =>
+    item.getAttribute("href")?.endsWith("/settings.html")
+      || item.getAttribute("href") === href
+      || item.getAttribute("href")?.endsWith("settings.html"));
+  if (!link) {
+    link = document.createElement("a");
+    link.href = href;
+    link.innerHTML = '<i data-lucide="settings-2"></i><span>Settings</span>';
+    nav.appendChild(link);
+  }
+  const isSettingsPage = location.pathname.toLowerCase().endsWith("/settings.html");
+  link.classList.toggle("active", isSettingsPage);
+  if (isSettingsPage) link.setAttribute("aria-current", "page");
+  else link.removeAttribute("aria-current");
+  refreshIcons();
 }
 
 function setupNotificationBell(session) {

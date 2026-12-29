@@ -1,14 +1,34 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My bookings</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a class="active" href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>My bookings</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1 style="margin-top:0;color:var(--navy)">Booking history</h1><article class="card"><div class="card-body table-wrap" id="bookingTable"></div></article></section></main></div>
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My bookings</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/profile.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a class="active" href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>My bookings</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1 style="margin-top:0;color:var(--navy)">Booking history</h1><article class="card"><div class="card-body table-wrap" id="bookingTable"></div></article></section></main></div>
+<dialog id="reviewDialog" class="profile-edit-dialog">
+  <form id="reviewForm" class="profile-edit-form">
+    <div class="profile-dialog-heading"><div><h2>Review your provider</h2><p id="reviewBookingLabel"></p></div><button class="icon-button" type="button" data-close-review aria-label="Close"><i data-lucide="x"></i></button></div>
+    <div class="field"><label for="reviewRating">Rating</label><select class="input" id="reviewRating" name="rating" required><option value="">Choose a rating</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Poor</option><option value="1">1 — Very poor</option></select></div>
+    <div class="field"><label for="reviewText">Your review</label><textarea class="input" id="reviewText" name="review" rows="5" maxlength="1200" required placeholder="Share your experience (up to 1,200 characters)"></textarea></div>
+    <p id="reviewError" class="profile-dialog-error" role="alert" hidden></p>
+    <footer class="profile-dialog-actions"><button class="btn btn-outline" type="button" data-close-review>Cancel</button><button class="btn btn-primary" type="submit">Submit review</button></footer>
+  </form>
+</dialog>
 <script type="module">
 import { formatTimeRange, initShell, money, statusBadge, toast, refreshIcons } from "../js/app.js";
 import { requireAuth } from "../js/guards.js";
+import { auth, db } from "../js/firebase-config.js";
 import { updateBooking, watchCustomerBookings } from "../js/booking.js";
 import { collectOnlinePayment } from "../js/payments.js";
+import { createActivityNotification } from "../js/notifications.js";
+import {
+  collection, doc, getDocs, query, serverTimestamp, setDoc, where
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 const session = requireAuth(["Customer"]);
 if (session) {
   initShell("Customer");
   const container = document.getElementById("bookingTable");
+  const reviewDialog = document.getElementById("reviewDialog");
+  const reviewForm = document.getElementById("reviewForm");
+  const reviewError = document.getElementById("reviewError");
   let latestBookings = [];
+  let selectedReviewBooking = null;
+  let reviewsLoaded = false;
+  const reviewedBookingIds = new Set();
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
@@ -38,7 +58,7 @@ if (session) {
         ? `<button class="btn btn-sm btn-primary" data-pay="${esc(booking.id)}">Pay now</button>`
         : ""}${["PENDING", "ACCEPTED", "CONFIRMED"].includes(booking.status)
         ? `<button class="btn btn-sm btn-danger" data-cancel="${esc(booking.id)}">Cancel</button>`
-        : booking.status === "COMPLETED" ? `<button class="btn btn-sm btn-outline" data-review="${esc(booking.id)}">Review</button>` : ""}</td>
+        : booking.status === "COMPLETED" && reviewsLoaded && !reviewedBookingIds.has(booking.id) ? `<button class="btn btn-sm btn-outline" data-review="${esc(booking.id)}">Review</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>` : '<div class="empty-state">No booking requests yet.</div>';
     refreshIcons();
   }
@@ -74,8 +94,81 @@ if (session) {
       }
       return;
     }
-    if (event.target.closest("[data-review]")) toast("Review submission ready for completed booking.", "success");
+    const review = event.target.closest("[data-review]");
+    if (review) {
+      selectedReviewBooking = latestBookings.find(item => item.id === review.dataset.review);
+      if (!selectedReviewBooking || selectedReviewBooking.status !== "COMPLETED") return;
+      document.getElementById("reviewBookingLabel").textContent =
+        `${selectedReviewBooking.providerName || "Your provider"} · ${selectedReviewBooking.service || selectedReviewBooking.requirements || selectedReviewBooking.id}`;
+      reviewForm.reset();
+      reviewError.hidden = true;
+      reviewDialog.showModal();
+    }
   };
+  document.querySelectorAll("[data-close-review]").forEach(button => button.addEventListener("click", () => reviewDialog.close()));
+  reviewDialog.addEventListener("click", event => {
+    if (event.target === reviewDialog) reviewDialog.close();
+  });
+  reviewForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const booking = selectedReviewBooking;
+    const user = auth?.currentUser;
+    const rating = Number(reviewForm.elements.rating.value);
+    const reviewText = reviewForm.elements.review.value.trim();
+    if (!user || user.uid !== session.uid || !booking || booking.status !== "COMPLETED"
+      || !Number.isInteger(rating) || rating < 1 || rating > 5
+      || !reviewText || reviewText.length > 1200) {
+      reviewError.textContent = "Choose a rating and enter a review before submitting.";
+      reviewError.hidden = false;
+      return;
+    }
+    const submit = reviewForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    reviewError.hidden = true;
+    const reviewId = `REV_${booking.id}`;
+    try {
+      await setDoc(doc(db, "reviews", reviewId), {
+        bookingId: booking.id,
+        customerId: user.uid,
+        customerName: booking.customerName || session.name || user.displayName || "Customer",
+        providerId: booking.providerId,
+        providerName: booking.providerName || "Service Provider",
+        category: booking.service || booking.serviceName || "",
+        rating,
+        review: reviewText,
+        createdAt: serverTimestamp()
+      });
+      reviewedBookingIds.add(booking.id);
+      reviewDialog.close();
+      render(latestBookings);
+      try {
+        await createActivityNotification("CUSTOMER_REVIEW", reviewId);
+        toast("Your review was submitted.", "success");
+      } catch (error) {
+        console.error("Review saved but provider notification failed:", error);
+        toast(`Your review was saved, but the provider could not be notified: ${error.message}`, "error");
+      }
+    } catch (error) {
+      console.error("Could not submit customer review:", error);
+      reviewError.textContent = error.message || "Your review could not be submitted.";
+      reviewError.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  getDocs(query(collection(db, "reviews"), where("customerId", "==", session.uid)))
+    .then(snapshot => {
+      snapshot.docs.forEach(item => {
+        if (item.data().bookingId) reviewedBookingIds.add(item.data().bookingId);
+      });
+      reviewsLoaded = true;
+      render(latestBookings);
+    })
+    .catch(error => {
+      console.error("Could not check submitted reviews:", error);
+      reviewsLoaded = true;
+      render(latestBookings);
+    });
   watchCustomerBookings(session.uid, render, error => {
     console.error("Could not load customer bookings:", error);
     container.innerHTML = '<div class="empty-state">Bookings could not be loaded. Confirm your sign-in and Firestore rules, then refresh.</div>';

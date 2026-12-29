@@ -175,6 +175,36 @@ test("uses the current category percentage and rounds commission to paise", asyn
   assert.equal(db.documents.get("commissions/COMBK123").providerEarnings, 218.75);
 });
 
+test("webhook payment capture applies the active platform policy and notification preferences", async () => {
+  const db = setupFirestore();
+  db.documents.set("platformSettings/commission", {
+    current: {
+      defaultPercentage: 7.5,
+      active: true,
+      effectiveAt: "2025-01-01T00:00:00.000Z"
+    }
+  });
+  db.documents.set("userSettings/customer_1", {
+    notificationPreferences: { paymentNotifications: false }
+  });
+  db.documents.set("providerSettings/provider_1", {
+    notificationPreferences: { paymentUpdates: false }
+  });
+
+  const result = await processRazorpayBookingWebhook({
+    db,
+    FieldValue: fieldValue,
+    body: eventBody("payment.captured", "captured"),
+    eventId: "evt_platform_policy",
+    rawBody: Buffer.from("platform-policy")
+  });
+
+  assert.deepEqual(result, { status: "processed" });
+  assert.equal(db.documents.get("commissions/COMBK123").commissionPercentage, 7.5);
+  assert.equal(db.documents.get("commissions/COMBK123").commissionAmount, 18.75);
+  assert.equal([...db.documents.keys()].filter(path => path.startsWith("notifications/")).length, 0);
+});
+
 test("rounds fractional paise and keeps commission plus earnings equal to payment", () => {
   const commission = buildBookingCommission({
     booking: {

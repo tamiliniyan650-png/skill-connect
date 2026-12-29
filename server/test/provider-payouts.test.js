@@ -241,6 +241,41 @@ test("a transaction reference cannot be reused by another provider payout", asyn
   assert.equal(db.documents.get(`payouts/${second.id}`).status, "PROCESSING");
 });
 
+test("admin payout actions write an audit record without payout destination details", async () => {
+  const db = new MemoryFirestore();
+  db.seed("providerPayoutSettings/provider-1", payoutSettings);
+  db.seed("commissions/COM-one", earnedCommission("provider-1", 500));
+  const payout = await requestProviderPayout(serviceArgs(db));
+  await updateProviderPayout({
+    db, FieldValue: fieldValue, ApiError: TestApiError,
+    payoutId: payout.id, adminId: "admin-1", action: "APPROVED",
+    auditRef: db.doc("adminAuditLogs/approve")
+  });
+  const paidAuditRef = db.doc("adminAuditLogs/paid");
+  await updateProviderPayout({
+    db, FieldValue: fieldValue, ApiError: TestApiError,
+    payoutId: payout.id, adminId: "admin-1", action: "PROCESSING",
+    auditRef: db.doc("adminAuditLogs/process")
+  });
+  await updateProviderPayout({
+    db, FieldValue: fieldValue, ApiError: TestApiError,
+    payoutId: payout.id, adminId: "admin-1", action: "PAID",
+    amount: 500, paymentMethod: "UPI",
+    transactionReference: "UTR-AUDIT-123", payoutDate: "2026-04-02",
+    auditRef: paidAuditRef
+  });
+
+  assert.deepEqual(db.documents.get(paidAuditRef.path), {
+    adminId: "admin-1",
+    action: "provider_payout_paid",
+    recordType: "payouts",
+    recordId: payout.id,
+    status: "SUCCESS",
+    createdAt: fieldValue.serverTimestamp()
+  });
+  assert.equal("paymentDetails" in db.documents.get(paidAuditRef.path), false);
+});
+
 test("rejected requests release reserved commissions and invalid payout details are rejected", async () => {
   const db = new MemoryFirestore();
   db.seed("providerPayoutSettings/provider-1", {

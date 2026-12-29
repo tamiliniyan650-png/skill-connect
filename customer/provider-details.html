@@ -34,12 +34,14 @@
   <script type="module">
     import { getTimeSlotRange, initShell, read, weekdayForDate, write, toast, refreshIcons } from "../js/app.js";
     import { requireAuth } from "../js/guards.js";
+    import { db } from "../js/firebase-config.js";
     import { getApprovedProvider, providerImageUrl } from "../js/providers.js";
     import { listPublicProjects } from "../js/provider-gallery.js";
     import { createBooking, getAvailableBookingSlots } from "../js/booking.js";
     import { openConversation } from "../js/chat.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-    requireAuth(["Customer"]);
+    const session = requireAuth(["Customer"]);
     initShell("Customer");
     const el = document.getElementById("profile");
     const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -122,6 +124,7 @@
               <form id="bookingForm" class="form-grid" novalidate>
                 <div class="field full"><label for="bookingDate">Preferred visit date</label><input id="bookingDate" name="date" type="date" required></div>
                 <div class="field full" id="bookingTimeField"><label for="bookingTime">Available time</label><select id="bookingTime" disabled><option value="">Choose a visit date first</option></select></div>
+                <div class="field full" id="savedAddressField" hidden><label for="savedBookingAddress">Use a saved address</label><select class="input" id="savedBookingAddress"><option value="">Enter a different address</option></select></div>
                 <div class="field full"><label for="bookingAddress">Visit address</label><textarea id="bookingAddress" name="address" maxlength="500" required></textarea></div>
                 <div class="field full"><label for="bookingRequirements">Describe the work to inspect</label><textarea id="bookingRequirements" name="requirements" maxlength="1200" required></textarea></div>
                 <button class="btn btn-primary full" type="submit">Request a visit</button>
@@ -133,6 +136,47 @@
         const bookingForm = document.getElementById("bookingForm");
         const bookingDateInput = document.getElementById("bookingDate");
         const bookingTimeField = document.getElementById("bookingTimeField");
+        const savedAddressField = document.getElementById("savedAddressField");
+        const savedAddressSelect = document.getElementById("savedBookingAddress");
+        let savedAddresses = [];
+        const formatSavedAddress = address => [
+          address.fullAddress, address.city, address.state, address.postalCode,
+          address.landmark ? `Near ${address.landmark}` : ""
+        ].filter(Boolean).join(", ").slice(0, 500);
+        getDocs(collection(db, "customerAddresses", session.uid, "items"))
+          .then(snapshot => {
+            savedAddresses = snapshot.docs.map(item => ({ ...item.data(), id: item.id }))
+              .sort((left, right) => Number(right.isDefault) - Number(left.isDefault));
+            if (!savedAddresses.length) return;
+            savedAddressField.hidden = false;
+            savedAddressSelect.innerHTML += savedAddresses.map(address => {
+              const label = [address.label, address.fullAddress, address.city].filter(Boolean).join(" · ");
+              return `<option value="${esc(address.id)}">${esc(label)}</option>`;
+            }).join("");
+            const defaultAddress = savedAddresses.find(address => address.isDefault);
+            if (defaultAddress) {
+              savedAddressSelect.value = defaultAddress.id;
+              document.getElementById("bookingAddress").value = formatSavedAddress(defaultAddress);
+            }
+          })
+          .catch(error => {
+            console.error("Could not load saved customer addresses:", error);
+            toast("Saved addresses could not be loaded. You can still enter the visit address manually.", "error");
+          });
+        savedAddressSelect.addEventListener("change", () => {
+          if (!savedAddressSelect.value) {
+            document.getElementById("bookingAddress").value = "";
+            return;
+          }
+          try {
+            const address = savedAddresses.find(item => item.id === savedAddressSelect.value);
+            if (!address) throw new Error("The selected saved address could not be found.");
+            document.getElementById("bookingAddress").value = formatSavedAddress(address);
+          } catch (error) {
+            console.error("Could not use the selected saved address:", error);
+            toast(error.message || "The selected saved address could not be loaded.", "error");
+          }
+        });
         let isBookingSubmitting = false;
         let bookingWasCreated = false;
         const bookingSubmitButton = bookingForm.querySelector('button[type="submit"]');

@@ -136,7 +136,7 @@ function renderPayouts() {
     <tbody>${requests.map(item => {
       const details = item.paymentMethod === "UPI"
         ? `UPI: ${escapeHtml(item.paymentDetails?.upiId || "—")}`
-        : `${escapeHtml(item.paymentDetails?.accountName || "—")} · ${escapeHtml(item.paymentDetails?.accountNumber || "—")} · ${escapeHtml(item.paymentDetails?.ifsc || "—")}`;
+        : `${escapeHtml(item.paymentDetails?.accountName || "—")} · ending ${escapeHtml(String(item.paymentDetails?.accountNumber || "").slice(-4) || "—")} · ${escapeHtml(item.paymentDetails?.ifsc || "—")}`;
       const info = providerInfo(item.providerId);
       const actions = item.status === "REQUESTED"
         ? `<button class="btn btn-sm btn-outline" type="button" data-payout-action="APPROVED" data-payout-id="${escapeHtml(item.id)}">Approve</button>
@@ -181,7 +181,7 @@ function openPayoutRecordDialog(payout) {
   $("payoutTransactionReference").value = "";
   $("payoutDate").value = today;
   const destination = payout.paymentMethod === "BANK"
-    ? `${payout.paymentDetails?.accountName || ""} · ${payout.paymentDetails?.accountNumber || ""} · ${payout.paymentDetails?.ifsc || ""}`
+    ? `${payout.paymentDetails?.accountName || ""} · ending ${String(payout.paymentDetails?.accountNumber || "").slice(-4) || "—"} · ${payout.paymentDetails?.ifsc || ""}`
     : payout.paymentDetails?.upiId || "";
   $("payoutRecipientDetails").textContent = `${payout.providerName || payout.providerId} · ${payout.providerId} · ${destination}`;
   $("payoutRecordError").textContent = "";
@@ -198,12 +198,12 @@ async function handlePayoutAction(button) {
   }
   button.disabled = true;
   try {
-    await updateProviderPayout(payout.id, action);
-    $("financeMessage").textContent = action === "PROCESSING"
+    const result = await updateProviderPayout(payout.id, action);
+    $("financeMessage").textContent = `${action === "PROCESSING"
       ? "Payout marked as processing. Confirm the external transfer before recording it as paid."
-      : `Payout request ${action.toLowerCase()}.`;
-    $("financeMessage").classList.remove("is-error");
-    toast($("financeMessage").textContent, "success");
+      : `Payout request ${action.toLowerCase()}.`}${result.notificationWarning ? ` ${result.notificationWarning}` : ""}`;
+    $("financeMessage").classList.toggle("is-error", Boolean(result.notificationWarning));
+    toast($("financeMessage").textContent, result.notificationWarning ? "error" : "success");
   } catch (error) {
     report(error, "process payout request");
   } finally {
@@ -218,16 +218,16 @@ async function recordPayout(event) {
   $("payoutRecordError").textContent = "";
   try {
     const payoutId = $("payoutRecordId").value;
-    await updateProviderPayout(payoutId, "PAID", {
+    const result = await updateProviderPayout(payoutId, "PAID", {
       amount: Number($("payoutRecordAmount").value),
       paymentMethod: $("payoutRecordMethod").value,
       transactionReference: $("payoutTransactionReference").value.trim(),
       payoutDate: $("payoutDate").value
     });
     $("payoutRecordDialog").close();
-    $("financeMessage").textContent = "Payout recorded as paid. No funds were transferred by SkillConnect.";
-    $("financeMessage").classList.remove("is-error");
-    toast($("financeMessage").textContent, "success");
+    $("financeMessage").textContent = `Payout recorded as paid. No funds were transferred by SkillConnect.${result.notificationWarning ? ` ${result.notificationWarning}` : ""}`;
+    $("financeMessage").classList.toggle("is-error", Boolean(result.notificationWarning));
+    toast($("financeMessage").textContent, result.notificationWarning ? "error" : "success");
   } catch (error) {
     console.error("Could not record provider payout:", error);
     $("payoutRecordError").textContent = errorMessage(error, "record payout");

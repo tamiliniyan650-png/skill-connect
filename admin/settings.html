@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#030712">
+  <title>Admin Settings | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/admin-modules.css">
+  <link rel="stylesheet" href="../css/settings.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body data-settings-role="Administrator">
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="shield"></i></span><span>SkillConnect</span></a>
+      <nav class="sidebar-nav" aria-label="Administrator navigation">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+        <a href="users.html"><i data-lucide="users"></i><span>Users</span></a>
+        <a href="providers.html"><i data-lucide="briefcase"></i><span>Providers</span></a>
+        <a href="verification.html"><i data-lucide="shield-check"></i><span>Verification</span></a>
+        <a href="bookings.html"><i data-lucide="calendar"></i><span>Bookings</span></a>
+        <a href="transactions.html"><i data-lucide="receipt"></i><span>Transactions</span></a>
+        <a href="commissions.html"><i data-lucide="percent"></i><span>Commissions</span></a>
+        <a href="payouts.html"><i data-lucide="wallet"></i><span>Payouts</span></a>
+        <a href="categories.html"><i data-lucide="tags"></i><span>Categories</span></a>
+        <a class="active" href="settings.html" aria-current="page"><i data-lucide="settings-2"></i><span>Settings</span></a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><button class="icon-button" data-menu type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button><strong>Administrator settings</strong><button class="icon-button" data-signout type="button" aria-label="Sign out"><i data-lucide="log-out"></i></button></header>
+      <section class="dashboard-content settings-content">
+        <div class="settings-page-heading"><h1>Admin settings</h1><p>Manage your profile, protected platform configuration, commission policy, announcements, and administrative activity.</p></div>
+        <div class="settings-layout">
+          <nav class="settings-section-nav" aria-label="Settings sections">
+            <button type="button" data-settings-tab="profile" aria-current="page"><i data-lucide="user-round"></i>Admin profile</button>
+            <button type="button" data-settings-tab="password"><i data-lucide="key-round"></i>Password</button>
+            <button type="button" data-settings-tab="platform"><i data-lucide="sliders-horizontal"></i>Platform config</button>
+            <button type="button" data-settings-tab="commission"><i data-lucide="percent"></i>Commission</button>
+            <button type="button" data-settings-tab="announcements"><i data-lucide="megaphone"></i>Announcements</button>
+            <button type="button" data-settings-tab="deletions"><i data-lucide="user-round-x"></i>Deletion requests</button>
+            <button type="button" data-settings-tab="activity"><i data-lucide="scroll-text"></i>System logs</button>
+          </nav>
+          <div class="settings-panels">
+            <section class="settings-panel" data-settings-panel="profile">
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Administrator profile</h2><p>Profile information is associated with your authenticated admin account. Administrator photo upload is not configured in the existing upload integration.</p></div></div><div class="settings-card-body">
+                <form id="adminProfileForm">
+                  <div class="form-grid"><div class="field"><label for="adminName">Admin name</label><input id="adminName" name="name" maxlength="120" required></div><div class="field"><label>Role</label><div class="settings-readonly">Administrator (read-only)</div></div><div class="field full"><label for="adminEmail">Registered email</label><input id="adminEmail" name="email" type="email" maxlength="254" readonly></div></div>
+                  <p class="settings-message" id="adminProfileMessage" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-primary" type="submit">Save profile</button></div>
+                </form>
+              </div></article>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Change registered email</h2><p>Firebase sends a verification link. The Firestore profile is synchronized after verification.</p></div></div><div class="settings-card-body">
+                <form id="adminEmailForm" class="form-grid"><div class="field"><label for="adminNewEmail">New email</label><input id="adminNewEmail" name="email" type="email" maxlength="254" required></div><div class="field"><label for="adminEmailCurrentPassword">Current password (email/password accounts)</label><input id="adminEmailCurrentPassword" name="currentPassword" type="password" autocomplete="current-password"></div><p class="settings-message full" id="adminEmailMessage" role="status" aria-live="polite"></p><div class="settings-actions full"><button class="btn btn-primary" type="submit">Send verification link</button></div></form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="password" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Change password</h2><p>Confirm your current credential to satisfy Firebase's recent-login requirement.</p></div></div><div class="settings-card-body">
+                <form id="passwordForm"><div class="form-grid">
+                  <div class="field full"><label for="currentPassword">Current password</label><div class="settings-password-wrap"><input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required><button class="settings-password-toggle" type="button" data-password-toggle="currentPassword" aria-label="Show current password"><i data-lucide="eye"></i></button></div></div>
+                  <div class="field"><label for="newPassword">New password</label><div class="settings-password-wrap"><input id="newPassword" name="newPassword" type="password" autocomplete="new-password" minlength="8" required><button class="settings-password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show new password"><i data-lucide="eye"></i></button></div><div class="settings-strength" aria-hidden="true"><span id="passwordStrength"></span></div><small class="muted" id="passwordStrengthLabel">Use at least 8 characters.</small></div>
+                  <div class="field"><label for="confirmPassword">Confirm new password</label><div class="settings-password-wrap"><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required><button class="settings-password-toggle" type="button" data-password-toggle="confirmPassword" aria-label="Show confirmation password"><i data-lucide="eye"></i></button></div></div>
+                </div><p class="settings-message" id="passwordMessage" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-primary" type="submit">Update password</button></div></form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="platform" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Platform configuration</h2><p>Changes are saved through an authenticated server endpoint and recorded in the trusted admin audit log.</p></div></div><div class="settings-card-body">
+                <form id="platformForm"><div class="form-grid">
+                  <div class="field"><label for="websiteName">Website name</label><input id="websiteName" name="websiteName" maxlength="120" required></div>
+                  <div class="field"><label for="supportEmail">Support email</label><input id="supportEmail" name="supportEmail" type="email" maxlength="254"></div>
+                  <div class="field full"><label for="websiteDescription">Website description</label><textarea id="websiteDescription" name="websiteDescription" maxlength="1000" rows="3"></textarea></div>
+                  <div class="field"><label for="supportPhone">Support phone</label><input id="supportPhone" name="supportPhone" type="tel" maxlength="30"></div>
+                  <div class="field"><label>Maintenance mode</label><div class="settings-readonly">Unavailable — hosting has no server-enforced maintenance gate</div></div>
+                </div>
+                <p class="settings-note" style="margin-top:14px">Maintenance mode is intentionally not exposed as a switch: this project is deployed as static Firebase Hosting without a server-side gate on every entry point. Enabling a client-only switch would not safely restrict access.</p>
+                <p class="settings-message" id="platformMessage" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-outline" type="reset">Cancel</button><button class="btn btn-primary" type="submit">Save configuration</button></div></form>
+                <div class="settings-category-links" style="margin-top:12px"><a class="btn btn-outline" href="categories.html">Manage categories <i data-lucide="arrow-up-right"></i></a></div>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="commission" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Commission policy</h2><p>The server applies this authoritative policy when recording new paid-booking commissions. Existing commission and payout records are never recalculated.</p></div></div><div class="settings-card-body">
+                <div class="settings-note">When configured, the platform percentage applies to new payments after its effective date and supersedes category rates for those payment captures. Before a policy is configured, the existing service-category commission remains in use.</div>
+                <form id="commissionForm" style="margin-top:16px"><div class="form-grid">
+                  <div class="field"><label for="commissionPercentage">Default platform commission (%)</label><input id="commissionPercentage" name="defaultPercentage" type="number" min="0" max="100" step="0.01" required></div>
+                  <div class="field"><label for="commissionEffectiveAt">Effective date and time</label><input id="commissionEffectiveAt" name="effectiveAt" type="datetime-local" required></div>
+                  <label class="settings-switch full"><span class="settings-switch-copy"><strong>Commission active</strong><span>When disabled, newly captured payments create zero platform commission.</span></span><input id="commissionActive" name="active" type="checkbox"></label>
+                </div>
+                <p class="settings-message" id="commissionMessage" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-primary" type="submit">Save commission policy</button></div></form>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="announcements" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Platform announcements</h2><p>Published announcements appear in signed-in customer and provider notification feeds when general announcements are enabled.</p></div></div><div class="settings-card-body">
+                <form id="announcementForm"><input type="hidden" name="id"><div class="form-grid">
+                  <div class="field full"><label for="announcementTitle">Title</label><input id="announcementTitle" name="title" maxlength="120" required></div>
+                  <div class="field full"><label for="announcementMessage">Message</label><textarea id="announcementMessage" name="message" maxlength="1000" rows="4" required></textarea></div>
+                  <div class="field"><label for="announcementStartsAt">Visible from (optional)</label><input id="announcementStartsAt" name="startsAt" type="datetime-local"></div>
+                  <div class="field"><label for="announcementEndsAt">Visible until (optional)</label><input id="announcementEndsAt" name="endsAt" type="datetime-local"></div>
+                  <label class="settings-switch full"><span class="settings-switch-copy"><strong>Visible to users</strong><span>Hidden announcements remain in the admin list but are not shown to users.</span></span><input id="announcementVisible" name="visible" type="checkbox" checked></label>
+                </div>
+                <p class="settings-message" id="announcementMessageStatus" role="status" aria-live="polite"></p><div class="settings-actions"><button class="btn btn-outline" id="cancelAnnouncementEdit" type="button" hidden>Cancel edit</button><button class="btn btn-primary" type="submit">Publish announcement</button></div></form>
+                <div class="settings-announcement-list" id="announcementList" aria-live="polite" style="margin-top:18px"><div class="settings-empty">Loading announcements…</div></div>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="deletions" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Account deletion requests</h2><p>Review requests without automatically deleting accounts or historical financial records.</p></div></div><div class="settings-card-body">
+                <p class="settings-message" id="deletionReviewMessage" role="status" aria-live="polite"></p><div class="settings-table-wrap" id="deletionRequestList"><div class="settings-empty">Loading requests…</div></div>
+              </div></article>
+            </section>
+            <section class="settings-panel" data-settings-panel="activity" hidden>
+              <article class="settings-card"><div class="settings-card-heading"><div><h2>Administrative activity</h2><p>Server-written records of sensitive settings changes and deletion-request decisions. Logs are read-only in the browser.</p></div></div><div class="settings-card-body">
+                <p class="settings-message" id="auditMessage" role="status" aria-live="polite"></p><div class="settings-table-wrap" id="auditLogList"><div class="settings-empty">Loading audit records…</div></div>
+              </div></article>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../js/settings.js"></script>
+</body>
+</html>

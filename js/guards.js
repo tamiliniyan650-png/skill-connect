@@ -97,12 +97,15 @@ export function requireAuth(allowedRoles = []) {
   const providerPage = location.pathname.toLowerCase().includes("/provider/");
   const verificationPage = location.pathname.toLowerCase().endsWith("/provider/verification.html");
   const providerDashboard = location.pathname.toLowerCase().endsWith("/provider/dashboard.html");
+  const providerSettings = location.pathname.toLowerCase().endsWith("/provider/settings.html");
   if (providerPage && session.role === "Service Provider" && !verificationPage && !providerDashboard
+    && !providerSettings
     && session.approvalStatus !== "approved") {
     location.href = "verification.html";
     return null;
   }
-  if (providerPage && session.role === "Service Provider" && !verificationPage && !providerDashboard) {
+  if (providerPage && session.role === "Service Provider" && !verificationPage && !providerDashboard
+    && !providerSettings) {
     document.documentElement.style.visibility = "hidden";
     getProvider(session.uid).then(provider => {
       if (provider?.approvalStatus !== "approved") {
