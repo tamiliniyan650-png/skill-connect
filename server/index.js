@@ -12,6 +12,11 @@ import { loadFirebaseServiceAccount } from "./firebase-config.js";
 import { signatureMatches } from "./payment-crypto.js";
 import { errorText, razorpayOrderFailure } from "./payment-errors.js";
 import { processRazorpayBookingWebhook } from "./razorpay-webhook.js";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  customerProfileImageFileName,
+  detectCustomerProfileImageType
+} from "./customer-profile-images.js";
 import {
   buildBookingCommission,
   buildCommissionRefundUpdate,
@@ -29,6 +34,10 @@ const dotenvResult = dotenv.config({ path: path.join(serverDirectory, ".env") })
 if (dotenvResult.error && dotenvResult.error.code !== "ENOENT") {
   console.error("Could not load the payment backend .env file:", dotenvResult.error.message);
 }
+const profileUploadDirectory = path.resolve(
+  serverDirectory,
+  process.env.PROFILE_UPLOAD_DIRECTORY || "profile-uploads"
+);
 
 function initializeFirebaseAdmin() {
   if (getApps().some(app => app.name === "[DEFAULT]")) return;
@@ -790,6 +799,62 @@ async function authenticate(request, _response, next) {
     console.warn("Payment API rejected an invalid Firebase ID token:", errorText(error));
     next(new ApiError("unauthenticated", "Your sign-in could not be verified. Sign in again."));
   }
+}
+
+async function requireCustomerProfile(userId) {
+  const profile = await db.doc(`users/${userId}`).get();
+  if (!profile.exists || profile.data()?.role !== "Customer") {
+    throw new ApiError("permission-denied", "A customer account is required to manage a profile photo.");
+  }
+}
+
+async function saveCustomerProfileImage(request) {
+  const userId = requireUser(request);
+  await requireCustomerProfile(userId);
+  const contentType = String(request.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const buffer = request.body;
+  const type = detectCustomerProfileImageType(buffer, contentType);
+  if (!type) {
+    throw new ApiError("invalid-argument", "Choose a valid JPEG, PNG, or WebP image.");
+  }
+  if (buffer.length > 2 * 1024 * 1024) {
+    throw new ApiError("invalid-argument", "Profile images must be 2 MiB or smaller.");
+  }
+
+  await mkdir(profileUploadDirectory, { recursive: true });
+  const fileName = customerProfileImageFileName(userId, type);
+  const destination = path.join(profileUploadDirectory, fileName);
+  const temporary = `${destination}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, buffer, { flag: "wx" });
+    await rename(temporary, destination);
+    for (const extension of ["jpg", "png", "webp"]) {
+      const oldFile = path.join(profileUploadDirectory, `${createHash("sha256").update(userId).digest("hex")}.${extension}`);
+      if (oldFile !== destination) await rm(oldFile, { force: true });
+    }
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+  return { contentType: type };
+}
+
+async function readCustomerProfileImage(request, response) {
+  const userId = requireUser(request);
+  await requireCustomerProfile(userId);
+  const digest = createHash("sha256").update(userId).digest("hex");
+  for (const [extension, contentType] of [["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"]]) {
+    const filePath = path.join(profileUploadDirectory, `${digest}.${extension}`);
+    try {
+      const image = await readFile(filePath);
+      response.set("Cache-Control", "private, no-store");
+      response.type(contentType).send(image);
+      return;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  throw new ApiError("not-found", "No profile photo has been uploaded.");
 }
 
 function asyncRoute(handler) {
@@ -2096,6 +2161,15 @@ api.post("/api/payouts/admin-action", authenticate, asyncRoute(async (request, r
 api.post("/api/payments/refunds", authenticate, asyncRoute(async (request, response) => {
   response.json(await refundRazorpayPayment(request));
 }));
+api.get("/api/customer/profile-image", authenticate, asyncRoute(readCustomerProfileImage));
+api.post(
+  "/api/customer/profile-image",
+  authenticate,
+  express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "2mb" }),
+  asyncRoute(async (request, response) => {
+    response.json(await saveCustomerProfileImage(request));
+  })
+);
 api.post("/api/razorpay/webhook", asyncRoute(razorpayWebhook));
 api.use((error, request, response, _next) => {
   const status = error instanceof ApiError

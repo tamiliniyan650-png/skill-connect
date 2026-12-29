@@ -116,8 +116,8 @@ export const skillConnectKnowledge = [
     audience: "customer",
     title: "Update customer profile",
     aliases: ["customer profile edit name phone email location update account details", "manage my profile", "profile update", "விவரங்கள் மாற்ற"],
-    answer: "Open Customer → Profile (customer/profile.html) and edit the name, phone, email or default location. The current page updates the browser session profile; it does not save these edits to the Firestore user profile.",
-    answerTamil: "Customer → Profile (customer/profile.html)-ல் name, phone, email அல்லது default location-ஐத் திருத்தலாம். தற்போதைய பக்கம் browser session profile-ஐ மட்டுமே மாற்றுகிறது; Firestore user profile-ல் இந்தத் திருத்தங்கள் சேமிக்கப்படுவதில்லை."
+    answer: "Open Customer → Profile (customer/profile.html), choose Edit profile, update your personal details, and save. Changes are saved to your SkillConnect Firestore profile; changing the sign-in email may require a recent login. Profile photos are uploaded to the authenticated Node API, not Firebase Storage.",
+    answerTamil: "Customer → Profile (customer/profile.html)-ஐத் திறந்து Edit profile தேர்வு செய்து விவரங்களை மாற்றி சேமிக்கவும். மாற்றங்கள் SkillConnect Firestore profile-ல் சேமிக்கப்படும்; sign-in email மாற்ற சமீபத்திய login தேவைப்படலாம். Profile photo authenticated Node API-க்கு upload செய்யப்படும்; Firebase Storage பயன்படுத்தப்படாது."
   },
   {
     id: "notifications",

@@ -1,2 +1,156 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Profile</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a href="bookings.html"><i data-lucide="calendar-days"></i><span>Bookings</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a class="active" href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Profile</strong><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></header><section class="dashboard-content"><h1>Profile settings</h1><article class="card" style="max-width:700px"><div class="card-body"><form class="form-grid" id="profileForm"><div class="field"><label>Full name</label><input name="name"></div><div class="field"><label>Phone</label><input name="phone"></div><div class="field full"><label>Email</label><input name="email" type="email"></div><div class="field full"><label>Default location</label><input name="location"></div><button class="btn btn-primary" type="submit">Save changes</button></form></div></article></section></main></div>
-<script type="module">import{initShell,getSession,setSession,toast,refreshIcons}from"../js/app.js";import{requireAuth}from"../js/guards.js";requireAuth(["Customer"]);initShell("Customer");const s=getSession();const f=document.getElementById("profileForm");for(const k of["name","email","phone","location"])f.elements[k].value=s[k]||"";f.onsubmit=e=>{e.preventDefault();setSession({...s,name:f.elements.name.value,email:f.elements.email.value,phone:f.elements.phone.value,location:f.elements.location.value});toast("Profile updated","success")};refreshIcons();</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f8fc">
+  <title>My profile | SkillConnect</title>
+  <link rel="stylesheet" href="../css/global.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/profile.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body class="customer-profile-page">
+  <div class="dashboard-shell profile-shell">
+    <aside class="sidebar profile-sidebar">
+      <a class="brand" href="../index.html" aria-label="SkillConnect home">
+        <span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span>
+      </a>
+      <nav class="sidebar-nav" aria-label="Customer navigation">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+        <a href="bookings.html"><i data-lucide="calendar-days"></i><span>My Bookings</span></a>
+        <a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="#reviews"><i data-lucide="star"></i><span>My Reviews</span></a>
+        <a href="wishlist.html"><i data-lucide="heart"></i><span>Saved Providers</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a class="active" href="profile.html" aria-current="page"><i data-lucide="user-round"></i><span>Profile</span></a>
+        <a href="#accountSettings"><i data-lucide="settings-2"></i><span>Settings</span></a>
+      </nav>
+      <article class="profile-sidebar-promo">
+        <span class="promo-icon"><i data-lucide="sparkles"></i></span>
+        <strong>Need a hand?</strong>
+        <p>Find a trusted professional for your next project.</p>
+        <a class="btn btn-primary btn-sm" href="explore.html">Explore services <i data-lucide="arrow-up-right"></i></a>
+      </article>
+      <button class="profile-sidebar-logout" type="button" data-signout><i data-lucide="log-out"></i><span>Log out</span></button>
+    </aside>
+
+    <main class="dashboard-main profile-main">
+      <header class="topbar profile-topbar">
+        <div class="profile-topbar-start">
+          <button class="icon-button" data-menu type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button>
+          <div class="profile-search-wrap">
+            <i data-lucide="search"></i>
+            <form id="serviceSearchForm" role="search">
+              <input id="serviceSearch" type="search" aria-label="Search services" placeholder="Search services, providers...">
+            </form>
+          </div>
+        </div>
+        <div class="profile-topbar-actions">
+          <a class="icon-button notification-bell" href="notifications.html" aria-label="Notifications">
+            <i data-lucide="bell"></i><span class="notification-badge" data-notification-badge hidden>0</span>
+          </a>
+          <a class="profile-topbar-user" href="profile.html" aria-label="Your profile">
+            <span class="profile-mini-avatar" data-customer-avatar aria-hidden="true">SC</span>
+            <span class="profile-topbar-user-name" data-user-name>Customer</span>
+            <i data-lucide="chevron-down"></i>
+          </a>
+        </div>
+      </header>
+
+      <section class="dashboard-content profile-content">
+        <div class="profile-page-heading">
+          <div><p class="profile-eyebrow">CUSTOMER PORTAL</p><h1>Your profile</h1><p class="profile-subtitle">Manage your personal information and keep track of your activity.</p></div>
+        </div>
+
+        <section class="profile-hero" aria-labelledby="customerName">
+          <div class="profile-hero-copy">
+            <span class="profile-account-status"><span></span> Checking account status…</span>
+            <h2 id="customerName" data-profile-name>Loading profile…</h2>
+            <div class="profile-hero-contact">
+              <span><i data-lucide="mail"></i><span data-profile-email>—</span></span>
+              <span><i data-lucide="phone"></i><span data-profile-phone>—</span></span>
+            </div>
+            <button class="btn btn-light" type="button" data-edit-profile><i data-lucide="pencil"></i>Edit profile</button>
+          </div>
+          <div class="profile-photo-wrap">
+            <span class="profile-avatar" data-customer-avatar aria-hidden="true">SC</span>
+            <button class="profile-photo-edit" type="button" id="changePhotoButton" aria-label="Change profile photo"><i data-lucide="camera"></i></button>
+            <input id="profilePhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          </div>
+          <div class="profile-hero-decoration" aria-hidden="true"></div>
+        </section>
+
+        <section class="profile-stat-grid" aria-label="Booking and rating summary">
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-blue"><i data-lucide="calendar-days"></i></span><div><span>Total bookings</span><strong id="totalBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-amber"><i data-lucide="clock-3"></i></span><div><span>Pending bookings</span><strong id="pendingBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-green"><i data-lucide="circle-check"></i></span><div><span>Completed bookings</span><strong id="completedBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-violet"><i data-lucide="star"></i></span><div><span>Your rating</span><strong id="customerRating">—</strong></div></article>
+        </section>
+
+        <div class="profile-columns">
+          <div class="profile-column">
+            <article class="profile-card" aria-labelledby="personalHeading">
+              <div class="profile-card-heading"><div><h2 id="personalHeading">Personal information</h2><p>Your details help providers coordinate your service.</p></div><button class="btn btn-outline btn-sm" type="button" data-edit-profile><i data-lucide="pencil"></i>Edit</button></div>
+              <div class="profile-info-grid">
+                <div><span>Full name</span><strong data-info="name">—</strong></div>
+                <div><span>Email address</span><strong data-info="email">—</strong></div>
+                <div><span>Phone number</span><strong data-info="phone">—</strong></div>
+                <div><span>Date of birth</span><strong data-info="dateOfBirth">—</strong></div>
+                <div><span>Gender</span><strong data-info="gender">—</strong></div>
+                <div><span>Location</span><strong data-info="location">—</strong></div>
+                <div class="profile-info-full"><span>Address</span><strong data-info="address">—</strong></div>
+              </div>
+            </article>
+
+            <article class="profile-card" id="reviews" aria-labelledby="reviewsHeading">
+              <div class="profile-card-heading"><div><h2 id="reviewsHeading">My reviews</h2><p>Your feedback shared with service providers.</p></div><button class="profile-text-link profile-view-reviews" type="button" id="toggleReviews">View all <i data-lucide="arrow-up-right"></i></button></div>
+              <div id="customerReviews" class="profile-review-list"><div class="profile-loading">Loading your reviews...</div></div>
+            </article>
+          </div>
+
+          <div class="profile-column">
+            <article class="profile-card" aria-labelledby="bookingsHeading">
+              <div class="profile-card-heading"><div><h2 id="bookingsHeading">Recent bookings</h2><p>Your latest service requests.</p></div><a class="profile-text-link" href="bookings.html">View all <i data-lucide="arrow-up-right"></i></a></div>
+              <div id="customerRecentBookings" class="profile-booking-list"><div class="profile-loading">Loading your bookings...</div></div>
+            </article>
+
+            <article class="profile-card profile-settings-card" id="accountSettings" aria-labelledby="settingsHeading">
+              <span class="profile-settings-icon"><i data-lucide="shield-check"></i></span>
+              <div><h2 id="settingsHeading">Account settings</h2><p>Keep your account details up to date and manage your SkillConnect experience.</p></div>
+              <button class="btn btn-outline" type="button" data-edit-profile>Manage profile settings <i data-lucide="arrow-right"></i></button>
+            </article>
+
+            <article class="profile-explore-card">
+              <div><span class="profile-eyebrow">SKILLCONNECT FOR YOU</span><h2>Make room for what matters.</h2><p>Discover skilled local professionals, ready to help.</p><a class="btn btn-primary" href="explore.html">Explore services <i data-lucide="arrow-up-right"></i></a></div>
+              <span class="profile-explore-art" aria-hidden="true"><i data-lucide="wrench"></i></span>
+            </article>
+          </div>
+        </div>
+        <p class="profile-feedback" id="profileLoadError" role="status" hidden></p>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="profile-edit-dialog" id="profileEditDialog" aria-labelledby="editProfileHeading">
+    <form id="profileEditForm" class="profile-edit-form">
+      <div class="profile-dialog-heading"><div><h2 id="editProfileHeading">Edit your profile</h2><p>Changes are saved to your SkillConnect account.</p></div><button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x"></i></button></div>
+      <div class="form-grid">
+        <div class="field"><label for="editName">Full name</label><input id="editName" name="name" autocomplete="name" maxlength="120" required></div>
+        <div class="field"><label for="editPhone">Phone number</label><input id="editPhone" name="phone" type="tel" autocomplete="tel" maxlength="30"></div>
+        <div class="field full"><label for="editEmail">Email address</label><input id="editEmail" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+        <div class="field"><label for="editDob">Date of birth</label><input id="editDob" name="dateOfBirth" type="date"></div>
+        <div class="field"><label for="editGender">Gender</label><select id="editGender" name="gender"><option value="">Prefer not to say</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Self-describe</option></select></div>
+        <div class="field full"><label for="editLocation">Location</label><input id="editLocation" name="location" autocomplete="address-level2" maxlength="120"></div>
+        <div class="field full"><label for="editAddress">Address</label><textarea id="editAddress" name="address" autocomplete="street-address" maxlength="500" rows="3"></textarea></div>
+      </div>
+      <p class="profile-dialog-error" id="profileEditError" role="alert" hidden></p>
+      <div class="profile-dialog-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="../js/customer-profile.js"></script>
+</body>
+</html>

@@ -70,6 +70,8 @@ Online payments use Razorpay Checkout in INR. The Node.js/Express backend create
 
 The backend is in `server/` and runs as a regular Node.js service; it does not use Firebase Cloud Functions or Firebase Secret Manager. Keep Razorpay credentials in the backend host's environment variables or an uncommitted `server/.env` file. Never put them in frontend code, `js/firebase-config.js`, or a committed file. The backend verifies Firebase ID tokens and uses Firebase Admin SDK credentials to access the existing Auth/Firestore project.
 
+Customer profile photos are uploaded to the authenticated Node API at `/api/customer/profile-image` and stored outside Firestore in the directory configured by `PROFILE_UPLOAD_DIRECTORY` (default: `server/profile-uploads`). The photo endpoint is private to the signed-in customer. On hosts with ephemeral filesystems, mount persistent disk storage and set `PROFILE_UPLOAD_DIRECTORY` to that mount path before deploying; otherwise photos will not survive service replacement. No Firebase Storage is used.
+
 ### Test mode setup
 
 1. Deploy the `server/` Node app to a Node-compatible host and note its HTTPS origin. Configure the host to start the service with `npm start` from `server/`.

@@ -10,6 +10,7 @@ node_modules/
 server/.env
 server/.env.*
 !server/.env.example
+server/profile-uploads/
 
 server/service-account*.json
 service-account*.json
