@@ -801,16 +801,17 @@ async function authenticate(request, _response, next) {
   }
 }
 
-async function requireCustomerProfile(userId) {
+async function requireProfileImageRole(userId, role) {
   const profile = await db.doc(`users/${userId}`).get();
-  if (!profile.exists || profile.data()?.role !== "Customer") {
-    throw new ApiError("permission-denied", "A customer account is required to manage a profile photo.");
+  if (!profile.exists || profile.data()?.role !== role) {
+    const accountType = role === "Customer" ? "customer" : "Service Provider";
+    throw new ApiError("permission-denied", `A ${accountType} account is required to manage a profile photo.`);
   }
 }
 
-async function saveCustomerProfileImage(request) {
+async function saveProfileImage(request, role) {
   const userId = requireUser(request);
-  await requireCustomerProfile(userId);
+  await requireProfileImageRole(userId, role);
   const contentType = String(request.get("content-type") || "").split(";")[0].trim().toLowerCase();
   const buffer = request.body;
   const type = detectCustomerProfileImageType(buffer, contentType);
@@ -818,7 +819,9 @@ async function saveCustomerProfileImage(request) {
     throw new ApiError("invalid-argument", "Choose a valid JPEG, PNG, or WebP image.");
   }
   if (buffer.length > 2 * 1024 * 1024) {
-    throw new ApiError("invalid-argument", "Profile images must be 2 MiB or smaller.");
+    throw new ApiError("invalid-argument", role === "Customer"
+      ? "Profile images must be 2 MiB or smaller."
+      : "Profile photos must be 2 MiB or smaller.");
   }
 
   await mkdir(profileUploadDirectory, { recursive: true });
@@ -839,9 +842,9 @@ async function saveCustomerProfileImage(request) {
   return { contentType: type };
 }
 
-async function readCustomerProfileImage(request, response) {
+async function readProfileImage(request, response, role) {
   const userId = requireUser(request);
-  await requireCustomerProfile(userId);
+  await requireProfileImageRole(userId, role);
   const digest = createHash("sha256").update(userId).digest("hex");
   for (const [extension, contentType] of [["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"]]) {
     const filePath = path.join(profileUploadDirectory, `${digest}.${extension}`);
@@ -855,6 +858,22 @@ async function readCustomerProfileImage(request, response) {
     }
   }
   throw new ApiError("not-found", "No profile photo has been uploaded.");
+}
+
+async function saveCustomerProfileImage(request) {
+  return saveProfileImage(request, "Customer");
+}
+
+async function readCustomerProfileImage(request, response) {
+  return readProfileImage(request, response, "Customer");
+}
+
+async function saveProviderProfileImage(request) {
+  return saveProfileImage(request, "Service Provider");
+}
+
+async function readProviderProfileImage(request, response) {
+  return readProfileImage(request, response, "Service Provider");
 }
 
 function asyncRoute(handler) {
@@ -2168,6 +2187,15 @@ api.post(
   express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "2mb" }),
   asyncRoute(async (request, response) => {
     response.json(await saveCustomerProfileImage(request));
+  })
+);
+api.get("/api/provider/profile-image", authenticate, asyncRoute(readProviderProfileImage));
+api.post(
+  "/api/provider/profile-image",
+  authenticate,
+  express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "2mb" }),
+  asyncRoute(async (request, response) => {
+    response.json(await saveProviderProfileImage(request));
   })
 );
 api.post("/api/razorpay/webhook", asyncRoute(razorpayWebhook));

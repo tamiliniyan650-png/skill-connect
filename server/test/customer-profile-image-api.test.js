@@ -38,7 +38,7 @@ async function createEmulatorUser() {
   return response.json();
 }
 
-test("customer profile photo API authenticates, stores, and privately returns the customer's image", async t => {
+test("customer and provider profile photo APIs enforce roles and privately return each user's image", async t => {
   const server = serverApp.listen(0, "127.0.0.1");
   t.after(() => new Promise((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve());
@@ -85,6 +85,29 @@ test("customer profile photo API authenticates, stores, and privately returns th
       body: image
     });
     assert.equal(providerUpload.status, 403);
+
+    const providerRouteUpload = await fetch(`${baseUrl}/api/provider/profile-image`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${otherUser.idToken}`, "Content-Type": "image/jpeg" },
+      body: image
+    });
+    assert.equal(providerRouteUpload.status, 200);
+    assert.deepEqual(await providerRouteUpload.json(), { contentType: "image/jpeg" });
+
+    const providerDownload = await fetch(`${baseUrl}/api/provider/profile-image`, {
+      headers: { Authorization: `Bearer ${otherUser.idToken}` }
+    });
+    assert.equal(providerDownload.status, 200);
+    assert.equal(providerDownload.headers.get("content-type"), "image/jpeg");
+    assert.equal(providerDownload.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await providerDownload.arrayBuffer()), image);
+
+    const customerOnProviderRoute = await fetch(`${baseUrl}/api/provider/profile-image`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${customer.idToken}`, "Content-Type": "image/jpeg" },
+      body: image
+    });
+    assert.equal(customerOnProviderRoute.status, 403);
   } finally {
     await Promise.all([
       customerRef.delete(),

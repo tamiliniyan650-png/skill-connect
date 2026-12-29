@@ -163,7 +163,7 @@ function explainWriteError(error, operation) {
 }
 
 export async function createProviderProject(uid, fields, preparedImage) {
-  currentUserFor(uid);
+  await currentUserFor(uid);
   const project = normalizeProjectFields({ ...fields, providerId: uid }, preparedImage?.dataUrl, preparedImage?.imageSizeBytes);
   checkDocumentSize(project);
   try {
@@ -180,7 +180,7 @@ export async function createProviderProject(uid, fields, preparedImage) {
 }
 
 export async function updateProviderProject(uid, projectId, fields, preparedImage, existingProject) {
-  currentUserFor(uid);
+  await currentUserFor(uid);
   if (!existingProject || existingProject.providerId !== uid) {
     throw new Error("This project does not belong to the signed-in provider.");
   }
@@ -200,7 +200,7 @@ export async function updateProviderProject(uid, projectId, fields, preparedImag
 }
 
 export async function deleteProviderProject(uid, projectId) {
-  currentUserFor(uid);
+  await currentUserFor(uid);
   try {
     await deleteDoc(doc(db, "providerGallery", uid, "projects", projectId));
   } catch (error) {
@@ -215,7 +215,7 @@ function escapeHtml(value) {
   })[character]);
 }
 
-if (location.pathname.toLowerCase().endsWith("/provider/dashboard.html")) {
+if (document.getElementById("providerGallery")) {
   const { requireAuth } = await import("./guards.js");
   const { refreshIcons, toast } = await import("./app.js");
   const session = requireAuth(["Service Provider"]);

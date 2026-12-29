@@ -169,6 +169,9 @@ export async function setProviderApproval(uid, approvalStatus) {
 
 export async function updateOwnProvider(uid, fields) {
   requireDb();
+  if (!auth?.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error("Sign in again before changing this provider profile.");
+  }
   const permitted = [
     "name", "business", "service", "category", "skills", "experience",
     "location", "description", "image", "phone", "price", "availability",

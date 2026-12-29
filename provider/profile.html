@@ -3,88 +3,227 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Provider profile</title>
+  <meta name="theme-color" content="#030712">
+  <title>Provider profile | SkillConnect</title>
   <link rel="stylesheet" href="../css/global.css">
   <link rel="stylesheet" href="../css/components.css">
-  <link rel="stylesheet" href="../css/provider.css">
   <link rel="stylesheet" href="../css/responsive.css">
+  <link rel="stylesheet" href="../css/provider.css">
+  <link rel="stylesheet" href="../css/profile.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
-<body>
-  <div class="dashboard-shell">
-    <aside class="sidebar">
-      <a class="brand" href="../index.html">SkillConnect</a>
-      <nav class="sidebar-nav">
-        <a href="dashboard.html">Overview</a>
-        <a class="active" href="profile.html">Profile</a>
+<body class="provider-profile-page">
+  <div class="dashboard-shell profile-shell">
+    <aside class="sidebar profile-sidebar">
+      <a class="brand" href="../index.html" aria-label="SkillConnect home">
+        <span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span>
+      </a>
+      <nav class="sidebar-nav" aria-label="Provider navigation">
+        <a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+        <a href="appointments.html"><i data-lucide="calendar-days"></i><span>My Bookings</span></a>
+        <a href="#professionalInformation"><i data-lucide="briefcase-business"></i><span>Manage Services</span></a>
+        <a href="availability.html"><i data-lucide="clock-3"></i><span>Manage Time Slots</span></a>
+        <a href="quotations.html"><i data-lucide="file-text"></i><span>My Quotations</span></a>
+        <a href="#providerReviews"><i data-lucide="star"></i><span>My Reviews</span></a>
+        <a href="earnings.html"><i data-lucide="wallet"></i><span>Earnings / Transactions</span></a>
+        <a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a>
+        <a class="active" href="profile.html" aria-current="page"><i data-lucide="user-round"></i><span>Profile</span></a>
+        <a href="verification.html"><i data-lucide="badge-check"></i><span>Verification</span></a>
+        <a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a>
+        <a href="subscription.html"><i data-lucide="crown"></i><span>Subscription</span></a>
+        <a href="featured-listings.html"><i data-lucide="sparkles"></i><span>Featured listings</span></a>
+        <a href="#profileEditDialog" data-edit-profile><i data-lucide="settings-2"></i><span>Settings</span></a>
       </nav>
+      <article class="profile-sidebar-promo">
+        <span class="promo-icon"><i data-lucide="images"></i></span>
+        <strong>Showcase your work</strong>
+        <p>Keep your portfolio current to help customers understand your experience.</p>
+        <a class="btn btn-primary btn-sm" href="#providerGallery">Manage portfolio <i data-lucide="arrow-up-right"></i></a>
+      </article>
+      <button class="profile-sidebar-logout" type="button" data-signout><i data-lucide="log-out"></i><span>Logout</span></button>
     </aside>
-    <main class="dashboard-main">
-      <header class="topbar"><strong>Provider profile</strong></header>
-      <section class="dashboard-content">
-        <h1>Business profile</h1>
-        <article class="card" style="max-width:700px">
-          <div class="card-body">
-            <form class="form-grid" id="profileForm">
-              <div class="field"><label for="name">Full name</label><input id="name" name="name"></div>
-              <div class="field"><label for="phone">Phone</label><input id="phone" name="phone"></div>
-              <div class="field full"><label for="email">Email</label><input id="email" name="email" type="email" readonly></div>
-              <div class="field full"><label for="description">Business description</label><textarea id="description" name="description"></textarea></div>
-              <div class="field full">
-                <label>Verification profile image</label>
-                <img id="providerImage" class="upload-preview-image" alt="Provider profile image" hidden>
-                <span id="imageNotice" class="muted">Profile image is supplied through verification.</span>
-              </div>
-              <button class="btn btn-primary" type="submit">Save profile</button>
-            </form>
+
+    <main class="dashboard-main profile-main">
+      <header class="topbar profile-topbar">
+        <div class="profile-topbar-start">
+          <button class="icon-button" data-menu type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button>
+          <label class="profile-search-wrap">
+            <i data-lucide="search"></i>
+            <input id="providerProfileSearch" type="search" aria-label="Search your provider profile" placeholder="Search your profile...">
+          </label>
+        </div>
+        <div class="profile-topbar-actions">
+          <a class="icon-button notification-bell" data-notification-bell href="notifications.html" aria-label="Notifications">
+            <i data-lucide="bell"></i><span class="notification-badge" data-notification-badge hidden>0</span>
+          </a>
+          <a class="profile-topbar-user" href="profile.html" aria-label="Your provider profile">
+            <span class="profile-mini-avatar" data-provider-avatar aria-hidden="true">SC</span>
+            <span class="profile-topbar-user-name" data-user-name>Provider</span>
+            <i data-lucide="chevron-down"></i>
+          </a>
+        </div>
+      </header>
+
+      <section class="dashboard-content profile-content">
+        <div class="profile-page-heading">
+          <div>
+            <p class="profile-eyebrow">PROVIDER PORTAL</p>
+            <h1>Your professional profile</h1>
+            <p class="profile-subtitle">Manage your provider details and review your business activity.</p>
           </div>
-        </article>
+        </div>
+
+        <section class="profile-hero provider-profile-hero" aria-labelledby="providerProfileName">
+          <div class="profile-hero-copy">
+            <span class="profile-account-status" id="providerAccountStatus"><span></span><span data-account-status>Checking account status…</span></span>
+            <h2 id="providerProfileName" data-profile-name>Loading profile…</h2>
+            <div class="profile-hero-contact">
+              <span><i data-lucide="briefcase-business"></i><span data-profile-business>—</span></span>
+              <span><i data-lucide="layers-3"></i><span data-profile-category>—</span></span>
+              <span><i data-lucide="map-pin"></i><span data-profile-location>—</span></span>
+              <span><i data-lucide="mail"></i><span data-profile-email>—</span></span>
+              <span><i data-lucide="phone"></i><span data-profile-phone>—</span></span>
+              <span><i data-lucide="briefcase"></i><span data-profile-experience>Experience not listed</span></span>
+            </div>
+            <div class="provider-profile-hero-actions">
+              <span class="provider-verification-badge" id="providerVerificationBadge"><i data-lucide="shield-check"></i><span data-verification-status>Checking verification…</span></span>
+              <button class="btn btn-light" type="button" data-edit-profile><i data-lucide="pencil"></i>Edit profile</button>
+              <a class="btn btn-outline btn-sm" href="verification.html"><i data-lucide="badge-check"></i>Verification details</a>
+            </div>
+          </div>
+          <div class="profile-photo-wrap">
+            <span class="profile-avatar" data-provider-avatar aria-hidden="true">SC</span>
+            <button class="profile-photo-edit" type="button" id="changePhotoButton" aria-label="Change profile photo"><i data-lucide="camera"></i></button>
+            <input id="profilePhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+            <span class="provider-photo-status" id="profilePhotoStatus" role="status" aria-live="polite"></span>
+          </div>
+          <div class="profile-hero-decoration" aria-hidden="true"></div>
+        </section>
+
+        <section class="profile-stat-grid" aria-label="Provider performance summary">
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-blue"><i data-lucide="calendar-days"></i></span><div><span>Total bookings</span><strong id="providerTotalBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-amber"><i data-lucide="clock-3"></i></span><div><span>Pending bookings</span><strong id="providerPendingBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-green"><i data-lucide="circle-check"></i></span><div><span>Completed bookings</span><strong id="providerCompletedBookings">—</strong></div></article>
+          <article class="profile-stat-card"><span class="profile-stat-icon stat-violet"><i data-lucide="star"></i></span><div><span>Average customer rating</span><strong id="providerAverageRating">—</strong></div></article>
+        </section>
+
+        <div class="profile-columns provider-profile-columns">
+          <div class="profile-column">
+            <article class="profile-card" id="personalInformation" aria-labelledby="personalHeading">
+              <div class="profile-card-heading">
+                <div><h2 id="personalHeading">Personal information</h2><p>Your provider account and contact details.</p></div>
+                <button class="btn btn-outline btn-sm" type="button" data-edit-profile><i data-lucide="pencil"></i>Edit</button>
+              </div>
+              <div class="profile-info-grid">
+                <div><span>Full name</span><strong data-info="name">—</strong></div>
+                <div><span>Email address</span><strong data-info="email">—</strong></div>
+                <div><span>Phone number</span><strong data-info="phone">—</strong></div>
+                <div><span>Date of birth</span><strong data-info="dateOfBirth">—</strong></div>
+                <div><span>Gender</span><strong data-info="gender">—</strong></div>
+                <div><span>Location</span><strong data-info="location">—</strong></div>
+                <div><span>Account type</span><strong data-info="accountType">—</strong></div>
+                <div class="profile-info-full"><span>Full address</span><strong data-info="address">—</strong></div>
+              </div>
+            </article>
+
+            <article class="profile-card" id="professionalInformation" aria-labelledby="professionalHeading">
+              <div class="profile-card-heading">
+                <div><h2 id="professionalHeading">Professional information</h2><p>Your services, experience and verification evidence.</p></div>
+                <button class="btn btn-outline btn-sm" type="button" data-edit-profile><i data-lucide="pencil"></i>Edit</button>
+              </div>
+              <div class="profile-info-grid">
+                <div><span>Service category</span><strong data-professional="category">—</strong></div>
+                <div><span>Years of experience</span><strong data-professional="experience">—</strong></div>
+                <div class="profile-info-full"><span>Services offered</span><div class="provider-chip-list" id="providerServicesOffered"></div></div>
+                <div class="profile-info-full"><span>Skills and specializations</span><strong data-professional="skills">—</strong></div>
+                <div class="profile-info-full"><span>Professional description</span><strong data-professional="description">—</strong></div>
+                <div class="profile-info-full"><span>Practical experience</span><strong data-professional="previousWork">—</strong></div>
+                <div><span>Verification status</span><strong data-professional="verification">—</strong></div>
+                <div class="profile-info-full"><span>Certificates / licences</span><div id="providerCertificates" class="provider-certificate-list"></div></div>
+              </div>
+              <p class="provider-verification-note">Certificates and licences are optional. Practical experience and portfolio evidence remain valid verification methods.</p>
+              <a class="profile-text-link" href="verification.html">Review verification details <i data-lucide="arrow-up-right"></i></a>
+            </article>
+
+            <section class="profile-card provider-gallery-manager" id="providerGallery" aria-labelledby="providerGalleryHeading">
+              <div class="profile-card-heading">
+                <div><h2 id="providerGalleryHeading">My portfolio</h2><p>Show customers your completed projects and practical experience.</p></div>
+                <button class="btn btn-primary btn-sm" id="addProjectButton" type="button"><i data-lucide="plus"></i>Add project</button>
+              </div>
+              <p class="gallery-notice" id="galleryNotice" role="status" aria-live="polite" hidden></p>
+              <div class="provider-project-grid" id="providerGalleryGrid"><div class="gallery-empty"><span>Loading your projects…</span></div></div>
+              <div class="provider-verification-portfolio" id="providerVerificationPortfolio" hidden>
+                <div class="provider-transactions-heading"><strong>Portfolio verification evidence</strong></div>
+                <div class="provider-reference-project-grid" id="providerVerificationPortfolioGrid"></div>
+              </div>
+            </section>
+          </div>
+
+          <div class="profile-column">
+            <article class="profile-card" aria-labelledby="bookingsHeading">
+              <div class="profile-card-heading"><div><h2 id="bookingsHeading">Recent bookings</h2><p>Your latest customer requests.</p></div><a class="profile-text-link" href="appointments.html">View all <i data-lucide="arrow-up-right"></i></a></div>
+              <div id="providerRecentBookings" class="profile-booking-list"><div class="profile-loading">Loading your bookings…</div></div>
+            </article>
+
+            <article class="profile-card" aria-labelledby="earningsHeading">
+              <div class="profile-card-heading"><div><h2 id="earningsHeading">Earnings summary</h2><p>Totals from your recorded commissions and payouts.</p></div><a class="profile-text-link" href="earnings.html">View transactions <i data-lucide="arrow-up-right"></i></a></div>
+              <div class="provider-earnings-grid">
+                <div><span>Total earnings</span><strong id="providerTotalEarnings">—</strong></div>
+                <div><span>Pending payments</span><strong id="providerPendingPayments">—</strong></div>
+                <div><span>Completed payments</span><strong id="providerCompletedPayments">—</strong></div>
+              </div>
+              <div class="provider-transactions-heading"><strong>Recent transactions</strong><a class="profile-text-link" href="earnings.html">View all</a></div>
+              <div id="providerRecentTransactions" class="provider-transaction-list"><div class="profile-loading">Loading transaction records…</div></div>
+            </article>
+
+            <article class="profile-card" id="providerReviews" aria-labelledby="reviewsHeading">
+              <div class="profile-card-heading"><div><h2 id="reviewsHeading">My reviews</h2><p>Feedback customers have shared about your work.</p></div><button class="profile-text-link" type="button" id="toggleProviderReviews">View all <i data-lucide="arrow-up-right"></i></button></div>
+              <div id="providerReviewsList" class="profile-review-list"><div class="profile-loading">Loading customer reviews…</div></div>
+            </article>
+          </div>
+        </div>
+        <p class="profile-feedback" id="providerProfileError" role="status" hidden></p>
       </section>
     </main>
   </div>
-  <script type="module">
-    import { initShell, toast } from "../js/app.js";
-    import { requireAuth, requireApprovedProvider } from "../js/guards.js";
-    import { getProvider, providerImageUrl, updateOwnProvider } from "../js/providers.js";
 
-    const session = requireAuth(["Service Provider"]);
-    if (session && await requireApprovedProvider(session)) {
-      initShell("Service Provider");
-      const form = document.getElementById("profileForm");
-      try {
-        const provider = await getProvider(session.uid);
-        for (const field of ["name", "email", "phone", "description"]) {
-          form.elements[field].value = provider?.[field] || session[field] || "";
-        }
-        const imageUrl = providerImageUrl(provider);
-        if (imageUrl) {
-          document.getElementById("providerImage").src = imageUrl;
-          document.getElementById("providerImage").hidden = false;
-          document.getElementById("imageNotice").hidden = true;
-        }
-      } catch (error) {
-        console.error("Could not load provider profile:", error);
-        toast("Profile could not be loaded.", "error");
-      }
+  <dialog class="profile-edit-dialog" id="profileEditDialog" aria-labelledby="editProviderProfileHeading">
+    <form id="profileEditForm" class="profile-edit-form">
+      <div class="profile-dialog-heading">
+        <div><h2 id="editProviderProfileHeading">Edit your profile</h2><p>Your email address is managed by your sign-in account.</p></div>
+        <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x"></i></button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label for="editProviderName">Full name</label><input id="editProviderName" name="name" autocomplete="name" maxlength="120" required></div>
+        <div class="field"><label for="editProviderBusiness">Business name</label><input id="editProviderBusiness" name="business" maxlength="120"></div>
+        <div class="field"><label for="editProviderPhone">Phone number</label><input id="editProviderPhone" name="phone" type="tel" autocomplete="tel" maxlength="30"></div>
+        <div class="field"><label for="editProviderCategory">Service category</label><input id="editProviderCategory" name="category" maxlength="100"></div>
+        <div class="field"><label for="editProviderLocation">Location</label><input id="editProviderLocation" name="location" autocomplete="address-level2" maxlength="120"></div>
+        <div class="field"><label for="editProviderExperience">Years of experience</label><input id="editProviderExperience" name="experience" type="number" min="0" max="80" step="1"></div>
+        <div class="field full"><label for="editProviderSkills">Services, skills and specializations</label><textarea id="editProviderSkills" name="skills" maxlength="1200" rows="3"></textarea></div>
+        <div class="field full"><label for="editProviderDescription">Professional description</label><textarea id="editProviderDescription" name="description" maxlength="1200" rows="4"></textarea></div>
+      </div>
+      <p class="profile-dialog-error" id="providerProfileEditError" role="alert" hidden></p>
+      <div class="profile-dialog-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div>
+    </form>
+  </dialog>
 
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const button = form.querySelector('button[type="submit"]');
-        button.disabled = true;
-        try {
-          await updateOwnProvider(session.uid, {
-            name: form.elements.name.value.trim(),
-            phone: form.elements.phone.value.trim(),
-            description: form.elements.description.value.trim()
-          });
-          toast("Profile saved.", "success");
-        } catch (error) {
-          console.error("Could not save provider profile:", error);
-          toast("Profile could not be saved.", "error");
-        } finally {
-          button.disabled = false;
-        }
-      });
-    }
-  </script>
+  <dialog class="project-dialog" id="projectDialog" aria-labelledby="projectDialogTitle">
+    <div class="project-dialog-heading"><h2 id="projectDialogTitle">Add a new project</h2><button class="icon-button" id="closeProjectDialog" type="button" aria-label="Close project form"><i data-lucide="x"></i></button></div>
+    <form id="projectForm" class="form-grid">
+      <div class="field full"><label for="projectTitle">Project title</label><input id="projectTitle" name="title" maxlength="120" required></div>
+      <div class="field full"><label for="projectDescription">Project description</label><textarea id="projectDescription" name="description" maxlength="1200"></textarea></div>
+      <div class="field"><label for="projectCategory">Project category</label><select id="projectCategory" name="category" required>
+        <option value="">Select a category</option><option>Electrical</option><option>Plumbing</option><option>Carpentry</option><option>Cleaning</option><option>Tutoring</option><option>Beauty</option><option>Photography</option><option>Automotive</option><option>Home improvement</option><option>Other</option>
+      </select></div>
+      <div class="field"><label for="projectCompletedAt">Completion date</label><input id="projectCompletedAt" name="completedAt" type="date" required></div>
+      <div class="field full"><label for="projectImage">Project photograph</label><input id="projectImage" name="image" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="projectImageInfo projectImageError"><p class="muted gallery-upload-guidance">JPG, PNG, or WebP; maximum source size 25 MiB. The saved JPEG is compressed before it is saved to Firestore.</p><img id="projectImagePreview" class="project-image-preview" alt="Selected project preview" hidden><p id="projectImageInfo" class="muted" aria-live="polite"></p><p id="projectImageError" class="file-preparation-error" role="alert"></p><button class="btn btn-outline btn-sm" id="replaceProjectImageButton" type="button">Clear selected replacement</button></div>
+      <label class="declaration field full"><input id="projectVisibility" name="visibility" type="checkbox" checked><span>Show this project publicly to customers on my approved profile.</span></label>
+      <div class="project-form-actions"><button class="btn btn-outline" id="cancelProjectButton" type="button">Cancel</button><button class="btn btn-primary" id="saveProjectButton" type="submit">Publish project</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="../js/provider-profile.js"></script>
+  <script type="module" src="../js/provider-gallery.js"></script>
 </body>
 </html>
