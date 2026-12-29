@@ -45,3 +45,10 @@
   .module-dialog { padding: 18px; }
   .dialog-actions { flex-wrap: wrap; }
 }
+.module-message.is-error,.module-form-error { color:#FDA4AF; }
+.module-dialog { border:1px solid var(--border); background:#0B1F38; color:var(--text); box-shadow:0 24px 80px rgba(0,0,0,.58),0 0 30px rgba(0,140,255,.12); }
+.module-dialog::backdrop { background:rgba(0,4,12,.78); backdrop-filter:blur(4px); }
+.module-note { border-color:rgba(251,191,36,.28); background:rgba(251,191,36,.1); color:#FCD34D; }
+.module-dialog input,.module-dialog select,.module-dialog textarea { background:#030C1A; color:var(--text); border-color:var(--border); }
+.module-dialog input:focus,.module-dialog select:focus,.module-dialog textarea:focus { border-color:var(--teal); box-shadow:0 0 0 3px rgba(0,217,255,.11); }
+.module-dialog table { color:var(--text); }

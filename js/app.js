@@ -1,4 +1,5 @@
 import { auth, firebaseEnabled } from "./firebase-config.js";
+import "./chatbot-ui.js";
 
 export function icon(name, size = 18) {
   return `<i data-lucide="${name}" style="width:${size}px;height:${size}px"></i>`;

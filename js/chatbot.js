@@ -1,15 +1,53 @@
-const responses=[
-  {keys:["hello","hi","hey"],answer:"Hello! I can help you find a professional, understand booking, or choose a provider."},
-  {keys:["electric","fan","wiring"],answer:"Try an electrician. Open Explore and filter by Electrician and your location."},
-  {keys:["plumb","pipe","tap"],answer:"Plumbers can help with taps, pipes and leakage. Browse the Plumber category."},
-  {keys:["clean","house","kitchen"],answer:"You can browse professional categories and request a visit from a local expert."},
-  {keys:["book","booking","appointment"],answer:"Open a provider profile, choose a date and time, enter your address, then submit a booking request."},
-  {keys:["cancel"],answer:"Customers can cancel PENDING or eligible ACCEPTED bookings from My Bookings."},
-  {keys:["payment","cash","online"],answer:"Choose Cash on Delivery or secure online Razorpay Checkout. Online payment requires SkillConnect's payment service to be configured."},
-  {keys:["provider","join","register"],answer:"Choose Service Provider during registration, complete verification, and wait for admin approval."}
-];
-export function chatbotReply(message){
-  const text=message.toLowerCase();
-  const match=responses.find(r=>r.keys.some(k=>text.includes(k)));
-  return match?.answer||"I can help with electrician, plumbing, cleaning, tutoring, booking, payments, cancellations, or becoming a provider.";
+import { skillConnectKnowledge } from "./chatbot-knowledge.js";
+import { isContextualQuestion, isTamilQuestion, searchIntents } from "./chatbot-search.js";
+
+export function searchKnowledge(question) {
+  return searchIntents(question, skillConnectKnowledge);
 }
+
+function unknownReply(language, nearestIntent) {
+  const suggestion = nearestIntent
+    ? ` Did you mean “${nearestIntent.intent.title}”?`
+    : "";
+  return language === "tamil"
+    ? `இந்த குறிப்பிட்ட workflow பற்றிய உறுதிப்படுத்தப்பட்ட தகவல் அறிவுத் தொகுப்பில் இல்லை.${suggestion} Customer: Explore, bookings, quotations, payments. Provider: verification, gallery, availability, earnings. துல்லியமான feature பெயரைச் சொல்லி மீண்டும் கேளுங்கள்.`
+    : `I don't have confirmed instructions for that exact workflow in the current website knowledge.${suggestion} I can help with Explore, bookings, quotations, payments, provider verification, Project Gallery, availability, earnings, notifications and messaging. Tell me the page or action you're trying to use.`;
+}
+
+export function answerQuestion(question, { previousIntent = "" } = {}) {
+  const language = isTamilQuestion(question) ? "tamil" : "english";
+  const match = searchKnowledge(question);
+  const isContextual = isContextualQuestion(question);
+  const contextualIntent = isContextual && previousIntent
+    ? skillConnectKnowledge.find(item => item.id === previousIntent)
+    : null;
+  const intent = contextualIntent && (!match || match.score < 0.75)
+    ? contextualIntent
+    : match?.intent;
+
+  if (!intent) {
+    return {
+      text: unknownReply(language, match),
+      intentId: "",
+      language,
+      restricted: false,
+      matched: false
+    };
+  }
+
+  const answer = language === "tamil" && intent.answerTamil
+    ? intent.answerTamil
+    : intent.answer;
+  const text = isContextual && previousIntent === intent.id && (!match || match.score < 0.75)
+    ? (language === "tamil" ? `${intent.title} பற்றிய தகவல்:\n${answer}` : `For ${intent.title}:\n${answer}`)
+    : answer;
+
+  return {
+    text,
+    intentId: intent.id,
+    language,
+    matched: true
+  };
+}
+
+export { skillConnectKnowledge };

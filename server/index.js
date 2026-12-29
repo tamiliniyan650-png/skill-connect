@@ -21,6 +21,7 @@ import {
   requestProviderPayout as createProviderPayoutRequest,
   updateProviderPayout as applyProviderPayoutAction
 } from "./provider-payouts.js";
+import { answerAdminQuestion } from "./chatbot.js";
 
 const serverFile = fileURLToPath(import.meta.url);
 const serverDirectory = path.dirname(serverFile);
@@ -2050,6 +2051,18 @@ async function expireTimedRecords() {
 
 api.disable("x-powered-by");
 api.get("/health", (_request, response) => response.json({ status: "ok" }));
+api.post("/api/assistant/ask", authenticate, asyncRoute(async (request, response) => {
+  const previousIntent = typeof request.body?.previousIntent === "string"
+    ? request.body.previousIntent.slice(0, 64)
+    : "";
+  response.json(await answerAdminQuestion({
+    db,
+    userId: requireUser(request),
+    question: request.body?.question,
+    previousIntent,
+    ApiError
+  }));
+}));
 api.post("/api/payments/orders", authenticate, asyncRoute(async (request, response) => {
   response.json(await createRazorpayOrder(request));
 }));

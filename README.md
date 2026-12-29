@@ -18,6 +18,10 @@ npx serve . --listen 5000
 4. In `js/firebase-config.js`, replace the placeholder values with your Firebase web app configuration.
 5. In Firebase Console, open **Firestore Database → Rules**, paste the contents of `firestore.rules`, and select **Publish**.
 
+## Website assistant
+
+The J.A.R.V.I.S. assistant is loaded by the shared frontend app module across the homepage and portal pages. Public knowledge is maintained in `js/chatbot-knowledge.js`; typo-tolerant matching, Tamil/Tanglish recognition and follow-up context are handled by `js/chatbot.js`. No AI provider or API key is configured or required. Administrator answers are kept out of the public Firebase Hosting bundle and served by the authenticated `POST /api/assistant/ask` endpoint using `server/chatbot.js`; the Node API verifies the Firebase ID token and `users/{uid}.role` before returning an answer. The assistant does not read bookings, conversations, payments, verification files, or other private records. Public local answers continue to work if the API is unavailable; admin answers require the deployed Node API. Session chat history is stored separately per signed-in Firebase UID in `sessionStorage` and can be cleared from the widget.
+
 ## Provider approval
 
 Provider accounts are written to `providers/{uid}` using the Firebase Authentication UID as the document ID. Registration creates the document with `approvalStatus: "pending"`; provider profile edits cannot change that field. The four-step provider verification page writes application details and small file uploads directly to Firestore at `verificationRequests/{uid}` through the Firebase Web SDK. Certificate, experience, and portfolio details can be combined; certificates are not universally required. A provider can create one request per UID and can update its details after an administrator rejects it or requests changes, without changing its status.

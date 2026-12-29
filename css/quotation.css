@@ -65,3 +65,14 @@
   .quotation-totals { justify-content:stretch; }
   .quotation-totals div { min-width:0; }
 }
+.quotation-item-row,.quotation-card,.notification-row,.notification-row.unread { background:rgba(11,31,56,.82); }
+.quotation-item-amount,.quotation-section-heading h1,.quotation-composer h2,.quotation-list-heading h2,
+.quotation-totals strong,.quotation-card-heading h3,.quotation-card-total strong { color:var(--text); }
+.quotation-lines th,.quotation-lines td { border-color:rgba(0,217,255,.13); }
+.quotation-notice,.notification-type-icon { background:rgba(0,140,255,.12); color:#A8E5FF; }
+.quotation-notice[data-type="error"] { background:rgba(251,113,133,.12); color:#FDA4AF; }
+.quotation-payment-note { background:rgba(3,12,26,.55); }
+.quotation-empty { background:rgba(11,31,56,.45); }
+.notification-state { color:#8DDCFF; }
+.notification-state.is-read { color:var(--muted); }
+.quotation-detail-link { color:#8DDCFF; }

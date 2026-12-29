@@ -20,3 +20,10 @@
   .verification-review-content { min-width:260px; }
   .verification-tools > * { width:100%; max-width:none; }
 }
+.admin-danger-zone { border-color:rgba(251,113,133,.32); background:rgba(251,113,133,.08); }
+.verification-admin-table .status { background:rgba(251,191,36,.12); color:#FCD34D; }
+.verification-admin-table .status-approved { background:rgba(52,211,153,.12); color:#6EE7B7; }
+.verification-admin-table .status-rejected { background:rgba(251,113,133,.12); color:#FDA4AF; }
+.status-under_review,.status-resubmission_required { background:rgba(54,191,255,.13); color:#8DDCFF; }
+.verification-review-details summary { color:#8DDCFF; }
+.admin-verification-image { background:#071426; }
