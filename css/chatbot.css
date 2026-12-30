@@ -18,8 +18,8 @@
   position: relative;
   z-index: 2;
   isolation: isolate;
-  width: 100px;
-  height: 100px;
+  width: 126px;
+  height: 126px;
   border: 1px solid color-mix(in srgb, var(--assistant-cyan) 62%, transparent);
   border-radius: 50%;
   padding: 0;
@@ -39,6 +39,8 @@
   overflow: hidden;
   border-radius: 50%;
   background: radial-gradient(circle, #0b2b46 0%, var(--assistant-navy) 72%);
+  box-shadow: inset 0 0 20px rgba(0, 212, 255, .09),
+    inset 0 0 38px rgba(8, 124, 240, .08);
   animation: scAssistantFloat 5.2s ease-in-out infinite;
 }
 
@@ -220,7 +222,7 @@
   position: absolute;
   z-index: 1;
   right: 0;
-  bottom: 108px;
+  bottom: 134px;
   display: flex;
   flex-direction: column;
   width: min(410px, calc(100vw - 32px));
@@ -452,10 +454,10 @@
     right: calc(14px + env(safe-area-inset-right, 0px));
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
-  .sc-assistant-toggle { width: 82px; height: 82px; }
+  .sc-assistant-toggle { width: 104px; height: 104px; }
   .sc-assistant-window {
     right: 0;
-    bottom: 90px;
+    bottom: 112px;
     width: min(410px, calc(100vw - 32px));
     height: min(72dvh, 590px);
     min-height: min(300px, calc(100dvh - 40px));

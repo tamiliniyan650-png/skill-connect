@@ -7,7 +7,7 @@
 .hero h1 span { color:var(--holographic); text-shadow:0 0 26px rgba(0,217,255,.28); }
 .hero p { max-width:590px; font-size:18px; line-height:1.7; color:var(--muted); }
 .hero-art { position:relative; min-height:430px; }
-.hero-image { width:88%; height:420px; margin-left:auto; border:1px solid var(--border); border-radius:28px; object-fit:cover; box-shadow:var(--shadow),0 0 40px rgba(0,140,255,.12); }
+.hero-image { width:88%; height:420px; margin-left:auto; border:1px solid rgba(0,217,255,.48); border-radius:28px; object-fit:cover; object-position:center 46%; box-shadow:var(--shadow),0 0 34px rgba(0,217,255,.16); }
 .floating-card { position:absolute; background:rgba(11,31,56,.9); border:1px solid var(--border); border-radius:14px; box-shadow:var(--glow); padding:14px 16px; display:flex; align-items:center; gap:10px; backdrop-filter:blur(14px); }
 .floating-card.one { left:0; bottom:50px; }
 .floating-card.two { right:-10px; top:30px; }
