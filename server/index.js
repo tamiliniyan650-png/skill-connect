@@ -241,79 +241,6 @@ function validPrice(amount) {
   return paise;
 }
 
-export async function createFeaturedRequest(request) {
-  const userId = requireUser(request);
-  const packageId = requireModuleId(request.body?.packageId, "featured package ID");
-  const requestId = `FL_${createHash("sha256").update(`${userId}:${packageId}`).digest("hex")}`;
-  const userRef = db.doc(`users/${userId}`);
-  const providerRef = db.doc(`providers/${userId}`);
-  const packageRef = db.doc(`featuredPackages/${packageId}`);
-  const requestRef = db.doc(`featuredRequests/${requestId}`);
-  const listingRef = db.doc(`featuredListings/${userId}`);
-
-  await db.runTransaction(async transaction => {
-    const [userSnapshot, providerSnapshot, packageSnapshot, requestSnapshot, listingSnapshot] =
-      await Promise.all([
-        transaction.get(userRef),
-        transaction.get(providerRef),
-        transaction.get(packageRef),
-        transaction.get(requestRef),
-        transaction.get(listingRef)
-      ]);
-    const provider = providerSnapshot.data();
-    if (userSnapshot.data()?.role !== "Service Provider"
-      || !providerSnapshot.exists
-      || provider.approvalStatus !== "approved"
-      || provider.verificationStatus !== "verified") {
-      throw new ApiError("failed-precondition", "A verified provider account is required to request a featured listing.");
-    }
-    if (!packageSnapshot.exists || packageSnapshot.data().active !== true) {
-      throw new ApiError("failed-precondition", "This featured package is no longer available.");
-    }
-
-    const featuredPackage = packageSnapshot.data();
-    const price = Number(featuredPackage.price);
-    const durationDays = Number(featuredPackage.durationDays);
-    validPrice(price);
-    if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
-      throw new ApiError("failed-precondition", "The featured package has an invalid duration.");
-    }
-    const now = Timestamp.now();
-    const existing = requestSnapshot.data();
-    const existingIsActive = existing?.status === "ACTIVE"
-      && existing.expiresAt?.toMillis?.() > now.toMillis();
-    if (existing && (["PENDING", "APPROVED", "PAYMENT_PENDING"].includes(existing.status)
-      || existingIsActive)) {
-      throw new ApiError("already-exists", "You already have an active or pending request for this package.");
-    }
-    const activeListing = listingSnapshot.data();
-    if (listingSnapshot.exists && activeListing.status === "ACTIVE"
-      && activeListing.expiresAt?.toMillis?.() > now.toMillis()) {
-      throw new ApiError("already-exists", "You already have an active featured listing.");
-    }
-
-    const providerName = String(provider.business || provider.name || userSnapshot.data()?.name || "").trim();
-    if (!providerName) {
-      throw new ApiError("failed-precondition", "Add a provider or business name before requesting a featured listing.");
-    }
-    transaction.set(requestRef, {
-      providerId: userId,
-      providerName,
-      packageId,
-      packageName: String(featuredPackage.name || packageId),
-      price,
-      durationDays,
-      status: "PENDING",
-      approvalStatus: "PENDING",
-      paymentStatus: "UNPAID",
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
-    });
-  });
-
-  return { requestId, status: "PENDING" };
-}
-
 export async function activateFreeSubscription(request) {
   const userId = requireUser(request);
   await requireVerifiedProvider(userId);
@@ -357,18 +284,16 @@ export async function activateFreeSubscription(request) {
 
 export async function createModulePaymentOrder(request) {
   const userId = requireUser(request);
-  const provider = await requireVerifiedProvider(userId);
   const type = String(request.body?.type || "");
-  const resourceId = requireModuleId(request.body?.resourceId, "subscription plan or featured request");
-  const purchaseId = requireModuleId(request.body?.purchaseId, "purchase ID", 16);
-  if (!["SUBSCRIPTION", "FEATURED"].includes(type)) {
-    throw new ApiError("invalid-argument", "Choose a supported purchase type.");
+  if (type !== "SUBSCRIPTION") {
+    throw new ApiError("invalid-argument", "Only subscription purchases are supported.");
   }
+  const provider = await requireVerifiedProvider(userId);
+  const resourceId = requireModuleId(request.body?.resourceId, "subscription plan ID");
+  const purchaseId = requireModuleId(request.body?.purchaseId, "purchase ID", 16);
   const { client, keyId } = getRazorpay();
   const orderRef = db.doc(`modulePaymentOrders/${purchaseId}`);
-  const featureRequestRef = type === "FEATURED" ? db.doc(`featuredRequests/${resourceId}`) : null;
-  const listingRef = type === "FEATURED" ? db.doc(`featuredListings/${userId}`) : null;
-  const planRef = type === "SUBSCRIPTION" ? db.doc(`subscriptionPlans/${resourceId}`) : null;
+  const planRef = db.doc(`subscriptionPlans/${resourceId}`);
   const purchase = await db.runTransaction(async transaction => {
     const orderSnapshot = await transaction.get(orderRef);
     if (orderSnapshot.exists) {
@@ -377,32 +302,6 @@ export async function createModulePaymentOrder(request) {
         throw new ApiError("failed-precondition", "This purchase ID is already in use.");
       }
       if (current.status === "CREATED" && current.orderId) {
-        if (type === "FEATURED") {
-          const [requestSnapshot, listingSnapshot] = await Promise.all([
-            transaction.get(featureRequestRef),
-            transaction.get(listingRef)
-          ]);
-          const listing = listingSnapshot.data();
-          if (!requestSnapshot.exists
-            || requestSnapshot.data().providerId !== userId
-            || requestSnapshot.data().purchaseId !== purchaseId
-            || requestSnapshot.data().status !== "PAYMENT_PENDING"
-            || (listingSnapshot.exists && listing.status === "ACTIVE"
-              && listing.expiresAt?.toMillis?.() > Date.now())
-            || (listingSnapshot.exists && listing.status === "PAYMENT_PENDING"
-              && listing.purchaseId !== purchaseId)) {
-            throw new ApiError("failed-precondition", "This featured payment is no longer available.");
-          }
-          transaction.set(listingRef, {
-            providerId: userId,
-            requestId: resourceId,
-            packageName: requestSnapshot.data().packageName,
-            amount: Number(requestSnapshot.data().price),
-            purchaseId,
-            status: "PAYMENT_PENDING",
-            updatedAt: FieldValue.serverTimestamp()
-          });
-        }
         return { reuse: true, orderId: current.orderId, amountPaise: current.amountPaise };
       }
       if (current.status === "CREATING"
@@ -414,61 +313,20 @@ export async function createModulePaymentOrder(request) {
       }
     }
 
-    const resourceSnapshot = type === "FEATURED"
-      ? await transaction.get(featureRequestRef)
-      : await transaction.get(planRef);
+    const resourceSnapshot = await transaction.get(planRef);
     let amount;
     let label;
     let durationDays;
     if (!resourceSnapshot.exists) {
-      throw new ApiError("not-found", "The selected plan or featured request is unavailable.");
+      throw new ApiError("not-found", "The selected subscription plan is unavailable.");
     }
     const resource = resourceSnapshot.data();
-    if (type === "SUBSCRIPTION") {
-      if (resource.active !== true || Number(resource.price) <= 0) {
-        throw new ApiError("failed-precondition", "This paid subscription plan is unavailable.");
-      }
-      amount = Number(resource.price);
-      label = String(resource.name || resourceId);
-      durationDays = Number(resource.durationDays);
-    } else {
-      const approvedRequest = resource.status === "APPROVED"
-        || (resource.status === "PAYMENT_PENDING" && resource.purchaseId === purchaseId);
-      if (resource.providerId !== userId || !approvedRequest
-        || resource.approvalStatus !== "APPROVED"
-        || !Number.isFinite(Number(resource.price)) || Number(resource.price) <= 0) {
-        throw new ApiError("failed-precondition", "This featured request is not approved for payment.");
-      }
-      const listingSnapshot = await transaction.get(listingRef);
-      const listing = listingSnapshot.data();
-      if (listingSnapshot.exists && listing.status === "ACTIVE"
-        && listing.expiresAt?.toMillis?.() > Date.now()) {
-        throw new ApiError("failed-precondition", "A featured listing is already active for this provider.");
-      }
-      if (listingSnapshot.exists && listing.status === "PAYMENT_PENDING"
-        && listing.purchaseId !== purchaseId) {
-        throw new ApiError("failed-precondition", "Another featured listing payment is already in progress.");
-      }
-      amount = Number(resource.price);
-      label = String(resource.packageName || resourceId);
-      durationDays = Number(resource.durationDays);
-      transaction.set(listingRef, {
-        providerId: userId,
-        requestId: resourceId,
-        packageName: label,
-        amount,
-        purchaseId,
-        status: "PAYMENT_PENDING",
-        updatedAt: FieldValue.serverTimestamp()
-      });
-      transaction.update(featureRequestRef, {
-        status: "PAYMENT_PENDING",
-        approvalStatus: "APPROVED",
-        paymentStatus: "PENDING",
-        purchaseId,
-        updatedAt: FieldValue.serverTimestamp()
-      });
+    if (resource.active !== true || Number(resource.price) <= 0) {
+      throw new ApiError("failed-precondition", "This paid subscription plan is unavailable.");
     }
+    amount = Number(resource.price);
+    label = String(resource.name || resourceId);
+    durationDays = Number(resource.durationDays);
     if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
       throw new ApiError("failed-precondition", "The configured plan duration is invalid.");
     }
@@ -531,27 +389,9 @@ export async function createModulePaymentOrder(request) {
     };
   } catch (error) {
     await db.runTransaction(async transaction => {
-      const [current, featureRequest, listing] = await Promise.all([
-        transaction.get(orderRef),
-        featureRequestRef ? transaction.get(featureRequestRef) : Promise.resolve(null),
-        listingRef ? transaction.get(listingRef) : Promise.resolve(null)
-      ]);
+      const current = await transaction.get(orderRef);
       if (current.exists && current.data().requestId === purchase.requestId) {
         transaction.delete(orderRef);
-      }
-      if (featureRequest?.exists && featureRequest.data().purchaseId === purchaseId
-        && featureRequest.data().status === "PAYMENT_PENDING") {
-        transaction.update(featureRequestRef, {
-          status: "APPROVED",
-          approvalStatus: "APPROVED",
-          paymentStatus: "UNPAID",
-          purchaseId: FieldValue.delete(),
-          updatedAt: FieldValue.serverTimestamp()
-        });
-      }
-      if (listing?.exists && listing.data().status === "PAYMENT_PENDING"
-        && listing.data().purchaseId === purchaseId) {
-        transaction.delete(listingRef);
       }
     });
     if (error instanceof ApiError) throw error;
@@ -2770,9 +2610,6 @@ api.get("/api/admin/audit-logs", authenticate, asyncRoute(async (request, respon
 }));
 api.post("/api/payments/orders", authenticate, asyncRoute(async (request, response) => {
   response.json(await createRazorpayOrder(request));
-}));
-api.post("/api/featured-requests", authenticate, asyncRoute(async (request, response) => {
-  response.json(await createFeaturedRequest(request));
 }));
 api.post("/api/payments/verify", authenticate, asyncRoute(async (request, response) => {
   response.json(await verifyRazorpayPayment(request));

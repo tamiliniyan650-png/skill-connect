@@ -25,7 +25,7 @@ function renderPackages() {
       <td><span class="badge badge-${item.active ? "success" : "danger"}">${item.active ? "ACTIVE" : "INACTIVE"}</span></td>
       <td><button class="btn btn-sm btn-outline" type="button" data-edit-package="${escapeHtml(item.id)}">Edit</button>
         <button class="btn btn-sm btn-outline" type="button" data-toggle-package="${escapeHtml(item.id)}" data-active="${item.active === true}">${item.active ? "Disable" : "Enable"}</button></td></tr>`).join("")}</tbody></table>`
-    : '<div class="empty-state">No featured packages configured. Add a package to accept provider requests.</div>';
+    : '<div class="empty-state">No featured packages configured.</div>';
 }
 
 function renderRequests() {
@@ -104,7 +104,7 @@ async function reviewRequest(button, session) {
         updatedAt: serverTimestamp()
       });
     });
-    toast(action === "APPROVED" ? "Featured request approved; provider can pay to activate it." : "Featured request rejected.", "success");
+    toast(action === "APPROVED" ? "Featured request approved." : "Featured request rejected.", "success");
   } catch (error) {
     report(error, "review featured request");
     button.disabled = false;

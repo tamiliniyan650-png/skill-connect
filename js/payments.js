@@ -171,9 +171,8 @@ export async function collectQuotationOnlinePayment(quotation) {
 }
 
 export async function collectModulePayment({ type, resourceId, purchaseId }) {
-  if (!["SUBSCRIPTION", "FEATURED"].includes(type)
-    || !resourceId || !purchaseId) {
-    throw new Error("A valid subscription or featured-listing purchase is required.");
+  if (type !== "SUBSCRIPTION" || !resourceId || !purchaseId) {
+    throw new Error("A valid subscription purchase is required.");
   }
   const order = await paymentApi("/api/payments/module-orders", {
     type,
@@ -187,7 +186,7 @@ export async function collectModulePayment({ type, resourceId, purchaseId }) {
 
   return openCheckout({
     order,
-    description: `${type === "SUBSCRIPTION" ? "Subscription" : "Featured listing"} ${resourceId}`,
+    description: `Subscription ${resourceId}`,
     validStatuses: ["PAID"],
     cancelledMessage: "Checkout was closed. No activation was recorded; retry from this page.",
     verify: response => paymentApi("/api/payments/module-verify", {
@@ -197,11 +196,6 @@ export async function collectModulePayment({ type, resourceId, purchaseId }) {
       razorpay_signature: response.razorpay_signature
     })
   });
-}
-
-export async function requestFeaturedListing(packageId) {
-  if (!packageId) throw new Error("Choose an available featured package.");
-  return paymentApi("/api/featured-requests", { packageId });
 }
 
 export async function activateFreeSubscription(planId) {

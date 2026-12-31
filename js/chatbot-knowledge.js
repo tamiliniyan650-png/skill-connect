@@ -200,14 +200,6 @@ export const skillConnectKnowledge = [
     answerTamil: "Provider → Profile (provider/profile.html)-ல் கிடைக்கும் தொழில் சுயவிவர விவரங்களைத் திருத்தி save செய்யவும். Website வெளியிடும் provider விவரங்களே பொதுவில் தெரியும்; verification ஆவணங்களும் review குறிப்புகளும் public profile-ல் இல்லை."
   },
   {
-    id: "provider-featured",
-    audience: "provider",
-    title: "Featured listing request",
-    aliases: ["featured listing promotion advertise provider package boost profile", "feature my profile", "promote provider", "featured request", "பிரபல listing"],
-    answer: "Open Provider → Featured Listings (provider/featured-listings.html), select an admin-configured package and submit a request. The request is reviewed by an administrator; payment is collected only after approval. Availability depends on active packages and provider eligibility.",
-    answerTamil: "Provider → Featured Listings (provider/featured-listings.html)-ல் நிர்வாகி அமைத்த package-ஐத் தேர்ந்து கோரிக்கை அனுப்பவும். Admin மதிப்பாய்வுக்குப் பிறகே payment வசூலிக்கப்படும். Active package மற்றும் provider தகுதியைப் பொறுத்தது."
-  },
-  {
     id: "provider-subscription",
     audience: "provider",
     title: "Provider subscription",

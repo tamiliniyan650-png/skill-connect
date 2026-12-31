@@ -6,7 +6,14 @@ process.env.NODE_ENV = "test";
 process.env.GCLOUD_PROJECT = "demo-skillconnect-server-test";
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8080";
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= "127.0.0.1:9099";
-const { serverApp } = await import("../index.js");
+const { createModulePaymentOrder, serverApp } = await import("../index.js");
+
+test("rejects new featured listing payment orders", async () => {
+  await assert.rejects(
+    createModulePaymentOrder({ user: { uid: "provider-test" }, body: { type: "FEATURED" } }),
+    error => error.code === "invalid-argument"
+  );
+});
 
 test("keeps local origins allowed alongside configured deployed origins", async t => {
   const server = serverApp.listen(0, "127.0.0.1");
@@ -73,6 +80,16 @@ test("keeps local origins allowed alongside configured deployed origins", async 
     quotationOrder.headers.get("access-control-allow-origin"),
     "https://skill-connect-91b26.web.app"
   );
+
+  const featuredRequest = await fetch(`${baseUrl}/api/featured-requests`, {
+    method: "POST",
+    headers: {
+      Origin: "https://skillconnect.example",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ packageId: "FEATURED-30" })
+  });
+  assert.equal(featuredRequest.status, 404);
 
   const rejected = await fetch(`${baseUrl}/health`, {
     headers: { Origin: "https://unapproved.example" }
