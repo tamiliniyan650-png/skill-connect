@@ -3,7 +3,7 @@ import { answerQuestion, searchKnowledge } from "./chatbot.js";
 import { PAYMENT_API_BASE_URL } from "./payment-config.js";
 
 const historyKey = "skillconnect_assistant_history";
-const welcomeMessage = "Hello! Welcome to SkillConnect. I'm J.A.R.V.I.S., your intelligent assistant. How may I assist you today?";
+const welcomeMessage = "Hello! Welcome to SkillConnect. I'm your AI assistant. How can I help you find the right service today?";
 
 function appendStylesheet() {
   const stylesheet = document.createElement("link");
@@ -135,11 +135,11 @@ async function askAdminWorkflow(question, previousIntent) {
 function createWidget() {
   if (document.getElementById("scAssistantRoot")) return;
   appendStylesheet();
-  const assistantIconUrl = new URL("../images/chatbot logo.png", import.meta.url).href;
+  const assistantIconUrl = new URL("../images/skillconnect-ai-assistant.svg", import.meta.url).href;
   const root = document.createElement("div");
   root.id = "scAssistantRoot";
   root.innerHTML = `
-    <button class="sc-assistant-toggle" type="button" aria-label="Open SkillConnect assistant"
+    <button class="sc-assistant-toggle" type="button" aria-label="Open SkillConnect AI Assistant"
       aria-controls="scAssistantWindow" aria-expanded="false">
       <span class="sc-assistant-art" aria-hidden="true">
         <img class="sc-assistant-icon" src="${assistantIconUrl}" alt="" draggable="false">
@@ -155,9 +155,9 @@ function createWidget() {
         </span>
       </span>
     </button>
-    <section class="sc-assistant-window" id="scAssistantWindow" aria-label="SkillConnect assistant" hidden>
+    <section class="sc-assistant-window" id="scAssistantWindow" aria-label="SkillConnect AI Assistant" hidden>
       <header class="sc-assistant-header">
-        <div><strong>J.A.R.V.I.S.</strong><span>SkillConnect Website Assistant</span></div>
+        <div><strong>SkillConnect AI Assistant</strong><span>Service booking help</span></div>
         <div class="sc-assistant-actions">
           <button type="button" class="sc-assistant-clear" aria-label="Clear chat">Clear</button>
           <button type="button" class="sc-assistant-close" aria-label="Close assistant">×</button>
@@ -181,7 +181,7 @@ function appendMessage(container, role, text, typing = false) {
   message.className = `sc-assistant-message ${role === "user" ? "is-user" : "is-assistant"}`;
   if (typing) {
     message.classList.add("is-typing");
-    message.setAttribute("aria-label", "J.A.R.V.I.S. is typing");
+    message.setAttribute("aria-label", "SkillConnect AI Assistant is typing");
     message.innerHTML = "<span></span><span></span><span></span>";
   } else {
     message.textContent = text;
@@ -240,20 +240,24 @@ function initializeWidget(root) {
     console.error("Could not load assistant session history:", error);
   });
 
-  ["How do I request a visit?", "How do I add a project?", "How does a quotation work?", "How do I manage time slots?"]
-    .forEach(question => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = question;
-      button.addEventListener("click", () => submitQuestion(question));
-      suggestions.append(button);
-    });
+  [
+    { label: "Find a Service", question: "How do I find a service provider?" },
+    { label: "Book a Provider", question: "How do I request a service visit?" },
+    { label: "My Bookings", question: "How can I track my booking?" },
+    { label: "Contact Support", question: "How do I contact support?" }
+  ].forEach(({ label, question }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => submitQuestion(question));
+    suggestions.append(button);
+  });
 
   function setOpen(open) {
     clearTimeout(closeTimer);
     panel.setAttribute("aria-hidden", String(!open));
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? "Close SkillConnect assistant" : "Open SkillConnect assistant");
+    toggle.setAttribute("aria-label", open ? "Close SkillConnect AI Assistant" : "Open SkillConnect AI Assistant");
     if (open) {
       positionPanel();
       panel.hidden = false;

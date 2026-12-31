@@ -2,17 +2,27 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SkillConnect | Trusted local professionals</title>
 <link rel="stylesheet" href="css/global.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/responsive.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap"><link rel="stylesheet" href="css/home-cinematic.css">
 <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-</head><body>
+</head><body class="cinematic-home">
 <header class="site-header"><nav class="container nav">
   <a class="brand" href="index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</a>
   <div class="nav-links"><a href="#categories">Categories</a><a href="#providers">Professionals</a><a href="#how">How it works</a><a href="#why">Why us</a></div>
   <div class="nav-actions"><a class="btn btn-outline" href="login.html">Log in</a><a class="btn btn-primary" href="register.html">Join now</a></div>
 </nav></header>
 <main>
-<section class="hero"><div class="container hero-grid"><div><span class="badge">Trusted local experts</span><h1>Get things done by <span>skilled professionals.</span></h1><p>Discover verified local experts, compare transparent quotations, and book reliable professionals in just a few clicks.</p>
-<form class="search-box" id="heroSearch"><div class="field-wrap"><i data-lucide="search"></i><input id="workSearch" placeholder="What work do you need help with?"></div><div class="field-wrap"><i data-lucide="map-pin"></i><input id="locationSearch" placeholder="Your location"></div><button class="btn btn-primary" type="submit">Search</button></form>
-</div><div class="hero-art"><img class="hero-image" src="images/skillconnect-team.webp" alt="The SkillConnect team" loading="eager" fetchpriority="high"></div></section>
+<section class="cine" id="cine" aria-label="How SkillConnect helps"><div class="cine-stage">
+<article class="scene"><img src="assets/cinematic/scene-01.png" alt="" fetchpriority="high" decoding="async"><div class="copy"><h1>Good help, close to home</h1><p>Find skilled local professionals for the work your home and business need.</p><form class="search-box" id="heroSearch"><div class="field-wrap"><i data-lucide="search"></i><input id="workSearch" placeholder="What work do you need help with?"></div><div class="field-wrap"><i data-lucide="map-pin"></i><input id="locationSearch" placeholder="Your location"></div><button class="btn btn-primary" type="submit">Search</button></form></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-02.png" alt="" decoding="async"><div class="copy"><h2>Say what needs doing</h2><p>Search by the job and your location.</p><a class="btn btn-primary" href="customer/explore.html">Explore professionals</a></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-03.png" alt="" decoding="async"><div class="copy"><h2>Meet your professional</h2><p>Read profiles and reviews from customers before you choose.</p></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-04.png" alt="" decoding="async"><div class="copy"><h2>Compare quotations</h2><p>See prices side by side and decide without pressure.</p></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-05.png" alt="" decoding="async"><div class="copy"><h2>Pick your time</h2><p>Book a slot that suits your day.</p></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-06.png" alt="" decoding="async"><div class="copy"><h2>Stay in touch</h2><p>Chat with your professional and get notified as your booking moves.</p></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-07.png" alt="" decoding="async"><div class="copy"><h2>Pay and review</h2><p>Settle up, then tell others how the job went.</p></div></article>
+<article class="scene"><img data-src="assets/cinematic/scene-08.png" alt="" decoding="async"><div class="copy"><h2>Your craft deserves customers</h2><p>Offer your services on SkillConnect.</p><a class="btn btn-primary" href="register.html">Become a provider</a></div></article>
+<video class="cine-video" muted playsinline preload="metadata" aria-hidden="true"></video>
+<video class="cine-video" muted playsinline preload="metadata" aria-hidden="true"></video>
+<a class="cine-skip" href="#categories">Skip to categories</a><div class="cine-bar" aria-hidden="true"></div></div></section>
 <section class="section" id="categories"><div class="container"><h2 class="section-title">Popular professional categories</h2><p class="section-subtitle">Explore verified local experts by their area of work.</p><div class="grid grid-4" id="categoryGrid" style="margin-top:24px"></div></div></section>
 <section class="section" id="providers" style="background:white"><div class="container"><div style="display:flex;justify-content:space-between;align-items:end"><div><h2 class="section-title">Featured professionals</h2><p class="section-subtitle">Top-rated experts available near you.</p></div><a class="btn btn-outline" href="customer/explore.html">Explore all</a></div><div class="grid grid-4" id="featuredProviders" style="margin-top:24px"></div></div></section>
 <section class="section" id="how"><div class="container"><h2 class="section-title" style="text-align:center">How SkillConnect works</h2><div class="steps" style="margin-top:28px"><article class="card card-body"><span class="step-number">1</span><h3>Find a professional</h3><p class="muted">Search, filter and compare verified local providers.</p></article><article class="card card-body"><span class="step-number">2</span><h3>Book a convenient slot</h3><p class="muted">Choose a time, share requirements and confirm your visit.</p></article><article class="card card-body"><span class="step-number">3</span><h3>Get it done</h3><p class="muted">Track progress, pay safely and leave an honest review.</p></article></div></div></section>
@@ -47,4 +57,7 @@ try {
 document.getElementById("heroSearch").addEventListener("submit",e=>{e.preventDefault();location.href=`customer/explore.html?query=${encodeURIComponent(document.getElementById("workSearch").value)}&location=${encodeURIComponent(document.getElementById("locationSearch").value)}`});
 refreshIcons();
 </script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script src="js/home-cinematic.js"></script>
 </body></html>

@@ -1,16 +1,18 @@
 #scAssistantRoot {
-  --assistant-bg: #020817;
-  --assistant-navy: #06152B;
-  --assistant-card: #0B1F3A;
-  --assistant-blue: #087CF0;
-  --assistant-cyan: #00D4FF;
-  --assistant-text: #EAF4FF;
-  --assistant-muted: #8FAAC5;
-  --assistant-border: rgba(0, 212, 255, .3);
+  --assistant-bg: #FBF7EF;
+  --assistant-navy: #173B2E;
+  --assistant-card: #FFFCF6;
+  --assistant-blue: #A85E38;
+  --assistant-cyan: #D5B579;
+  --assistant-text: #26392E;
+  --assistant-muted: #748075;
+  --assistant-border: rgba(168, 94, 56, .32);
   position: fixed;
   right: calc(20px + env(safe-area-inset-right, 0px));
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   z-index: 10000;
+  width: 68px;
+  height: 68px;
   font-family: inherit;
 }
 
@@ -18,15 +20,15 @@
   position: relative;
   z-index: 2;
   isolation: isolate;
-  width: 126px;
-  height: 126px;
+  width: 68px;
+  height: 68px;
   border: 1px solid color-mix(in srgb, var(--assistant-cyan) 62%, transparent);
   border-radius: 50%;
   padding: 0;
   background: var(--assistant-navy);
   color: var(--assistant-text);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--assistant-cyan) 26%, transparent),
-    0 0 30px color-mix(in srgb, var(--assistant-blue) 19%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--assistant-cyan) 28%, transparent),
+    0 0 24px color-mix(in srgb, var(--assistant-blue) 22%, transparent);
   cursor: pointer;
   animation: scAssistantPulse 3.2s ease-in-out infinite;
   transition: transform .2s ease, filter .2s ease, box-shadow .2s ease;
@@ -38,9 +40,9 @@
   inset: 0;
   overflow: hidden;
   border-radius: 50%;
-  background: radial-gradient(circle, #0b2b46 0%, var(--assistant-navy) 72%);
-  box-shadow: inset 0 0 20px rgba(0, 212, 255, .09),
-    inset 0 0 38px rgba(8, 124, 240, .08);
+  background: radial-gradient(circle at 50% 34%, #285541 0%, var(--assistant-navy) 76%);
+  box-shadow: inset 0 0 18px rgba(213, 181, 121, .14),
+    inset 0 0 34px rgba(168, 94, 56, .1);
   animation: scAssistantFloat 5.2s ease-in-out infinite;
 }
 
@@ -49,8 +51,8 @@
   top: 50%;
   left: 50%;
   display: block;
-  width: 177.78%;
-  height: 100%;
+  width: 84%;
+  height: 84%;
   max-width: none;
   object-fit: contain;
   object-position: center;
@@ -59,7 +61,7 @@
 
 .sc-assistant-hud {
   position: absolute;
-  inset: -9px;
+  inset: -4px;
   border-radius: 50%;
   pointer-events: none;
 }
@@ -74,7 +76,7 @@
 .sc-assistant-ring-one {
   inset: 2px;
   border-top-color: color-mix(in srgb, var(--assistant-cyan) 82%, transparent);
-  border-right-color: color-mix(in srgb, var(--assistant-blue) 48%, transparent);
+  border-right-color: color-mix(in srgb, var(--assistant-blue) 58%, transparent);
   animation: scAssistantRing 5s linear infinite;
 }
 
@@ -111,7 +113,7 @@
 }
 
 .sc-assistant-radials {
-  background: repeating-conic-gradient(color-mix(in srgb, var(--assistant-blue) 42%, transparent) 0deg .45deg, transparent .45deg 30deg);
+  background: repeating-conic-gradient(color-mix(in srgb, var(--assistant-blue) 38%, transparent) 0deg .45deg, transparent .45deg 30deg);
   -webkit-mask: radial-gradient(circle, transparent 0 47%, #000 50% 88%, transparent 91%);
   mask: radial-gradient(circle, transparent 0 47%, #000 50% 88%, transparent 91%);
   opacity: .2;
@@ -184,7 +186,7 @@
 .sc-assistant-toggle::after {
   position: absolute;
   z-index: -1;
-  inset: -8px;
+  inset: -3px;
   border: 1px solid color-mix(in srgb, var(--assistant-cyan) 44%, transparent);
   border-radius: 50%;
   content: "";
@@ -193,12 +195,12 @@
 
 .sc-assistant-toggle::before {
   border-right-color: transparent;
-  border-bottom-color: color-mix(in srgb, var(--assistant-blue) 18%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--assistant-blue) 28%, transparent);
   animation: scAssistantRing 8s linear infinite;
 }
 
 .sc-assistant-toggle::after {
-  inset: -4px;
+  inset: -2px;
   border-style: dotted;
   opacity: .75;
   animation: scAssistantRing 12s linear infinite reverse;
@@ -233,9 +235,9 @@
   border-radius: 19px;
   background: var(--assistant-bg);
   color: var(--assistant-text);
-  box-shadow: 0 20px 56px rgba(0, 0, 0, .48),
-    0 0 28px color-mix(in srgb, var(--assistant-blue) 17%, transparent),
-    inset 0 0 22px rgba(0, 212, 255, .035);
+  box-shadow: 0 20px 56px rgba(22, 38, 28, .2),
+    0 0 28px color-mix(in srgb, var(--assistant-blue) 13%, transparent),
+    inset 0 0 22px rgba(213, 181, 121, .06);
   backdrop-filter: blur(20px);
   opacity: 0;
   pointer-events: none;
@@ -258,8 +260,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  background: linear-gradient(110deg, var(--assistant-navy), var(--assistant-card));
-  color: var(--assistant-text);
+  background: linear-gradient(110deg, var(--assistant-navy), #285541);
+  color: #FFF9EF;
   border-bottom: 1px solid var(--assistant-border);
 }
 
@@ -269,13 +271,14 @@
 }
 
 .sc-assistant-header strong {
-  letter-spacing: .12em;
+  letter-spacing: .025em;
+  font-size: 14px;
   text-shadow: 0 0 14px color-mix(in srgb, var(--assistant-cyan) 30%, transparent);
 }
 
 .sc-assistant-header span {
-  color: var(--assistant-muted);
-  font-size: 12px;
+  color: #E3CEA4;
+  font-size: 11px;
 }
 
 .sc-assistant-actions {
@@ -287,13 +290,13 @@
 .sc-assistant-actions button {
   border: 0;
   background: transparent;
-  color: var(--assistant-text);
+  color: #F8F1E5;
   cursor: pointer;
   transition: color .2s ease, text-shadow .2s ease;
 }
 
 .sc-assistant-actions button:hover {
-  color: var(--assistant-cyan);
+  color: #E3CEA4;
   text-shadow: 0 0 10px color-mix(in srgb, var(--assistant-cyan) 40%, transparent);
 }
 .sc-assistant-actions button:focus-visible {
@@ -308,7 +311,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: 15px;
-  background: radial-gradient(ellipse at 50% 0%, rgba(8, 124, 240, .1), transparent 70%), var(--assistant-bg);
+  background: radial-gradient(ellipse at 50% 0%, rgba(213, 181, 121, .16), transparent 70%), var(--assistant-bg);
 }
 
 .sc-assistant-message {
@@ -316,7 +319,7 @@
   max-width: 90%;
   margin: 8px 0;
   padding: 10px 12px;
-  border: 1px solid rgba(0, 212, 255, .14);
+  border: 1px solid rgba(168, 94, 56, .14);
   border-radius: 12px;
   background: var(--assistant-card);
   color: var(--assistant-text);
@@ -328,10 +331,10 @@
 
 .sc-assistant-message.is-user {
   margin-left: auto;
-  border-color: rgba(0, 212, 255, .36);
-  background: linear-gradient(120deg, #0765CB, var(--assistant-blue));
-  color: var(--assistant-text);
-  box-shadow: 0 5px 16px rgba(8, 124, 240, .18);
+  border-color: rgba(168, 94, 56, .42);
+  background: linear-gradient(120deg, #965331, #B9754A);
+  color: #FFF9EF;
+  box-shadow: 0 5px 16px rgba(126, 71, 41, .16);
 }
 
 .sc-assistant-message.is-typing {
@@ -353,47 +356,60 @@
 .sc-assistant-message.is-typing span:nth-child(3) { animation-delay: .3s; }
 
 .sc-assistant-suggestions {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
   padding: 9px 10px;
-  border-top: 1px solid rgba(0, 212, 255, .16);
+  border-top: 1px solid rgba(168, 94, 56, .16);
   background: var(--assistant-navy);
 }
 
 .sc-assistant-suggestions button {
-  flex: 0 0 auto;
-  max-width: 175px;
-  border: 1px solid rgba(0, 212, 255, .24);
-  border-radius: 16px;
-  padding: 6px 9px;
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid rgba(213, 181, 121, .28);
+  border-radius: 10px;
+  padding: 6px 8px;
   background: var(--assistant-card);
   color: var(--assistant-text);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 650;
   transition: border-color .2s ease, background .2s ease, box-shadow .2s ease;
 }
 
 .sc-assistant-suggestions button:hover {
-  border-color: color-mix(in srgb, var(--assistant-cyan) 66%, transparent);
-  background: #102c4c;
-  box-shadow: 0 0 12px rgba(0, 212, 255, .1);
+  border-color: color-mix(in srgb, var(--assistant-cyan) 78%, transparent);
+  background: #F3E9D7;
+  box-shadow: 0 0 12px rgba(213, 181, 121, .18);
 }
 
 .sc-assistant-form {
   display: flex;
   gap: 7px;
   padding: 10px;
-  border-top: 1px solid rgba(0, 212, 255, .2);
+  border-top: 1px solid rgba(168, 94, 56, .18);
   background: var(--assistant-navy);
+}
+
+.sc-assistant-form .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .sc-assistant-form input {
   flex: 1;
   min-width: 0;
   height: 42px;
-  border: 1px solid rgba(0, 212, 255, .24);
+  border: 1px solid rgba(168, 94, 56, .24);
   border-radius: 9px;
   padding: 0 11px;
   background: var(--assistant-bg);
@@ -406,16 +422,16 @@
 .sc-assistant-form input::placeholder { color: var(--assistant-muted); }
 .sc-assistant-form input:focus {
   outline: none;
-  border-color: var(--assistant-cyan);
-  box-shadow: 0 0 0 3px rgba(0, 212, 255, .12);
+  border-color: var(--assistant-blue);
+  box-shadow: 0 0 0 3px rgba(168, 94, 56, .12);
 }
 
 .sc-assistant-form button {
-  border: 1px solid rgba(0, 212, 255, .56);
+  border: 1px solid rgba(168, 94, 56, .42);
   border-radius: 9px;
   padding: 0 14px;
-  background: linear-gradient(120deg, #087CF0, #00AEEB);
-  color: var(--assistant-text);
+  background: linear-gradient(120deg, #965331, #C78458);
+  color: #FFF9EF;
   cursor: pointer;
   font: inherit;
   font-weight: 700;
@@ -423,7 +439,7 @@
 }
 
 .sc-assistant-form button:hover {
-  box-shadow: 0 0 18px rgba(0, 212, 255, .24);
+  box-shadow: 0 0 18px rgba(168, 94, 56, .22);
   filter: brightness(1.08);
   transform: translateY(-1px);
 }
@@ -442,7 +458,7 @@
 @keyframes scAssistantRing { to { transform: rotate(360deg); } }
 @keyframes scAssistantPulse {
   50% {
-    box-shadow: 0 0 17px rgba(0, 212, 255, .34), 0 0 36px rgba(8, 124, 240, .2);
+    box-shadow: 0 0 16px rgba(213, 181, 121, .38), 0 0 30px rgba(168, 94, 56, .22);
   }
 }
 @keyframes scAssistantFloat { 50% { transform: translateY(-1.5px) scale(1.015); } }
@@ -453,8 +469,10 @@
   #scAssistantRoot {
     right: calc(14px + env(safe-area-inset-right, 0px));
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    width: 60px;
+    height: 60px;
   }
-  .sc-assistant-toggle { width: 104px; height: 104px; }
+  .sc-assistant-toggle { width: 60px; height: 60px; }
   .sc-assistant-window {
     right: 0;
     bottom: 112px;
