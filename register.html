@@ -1,4 +1,51 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Create account | SkillConnect</title><link rel="stylesheet" href="css/global.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/auth.css"><link rel="stylesheet" href="css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body>
-<main class="auth-page"><aside class="auth-aside"><a class="brand" style="color:white" href="index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</a><div><h1>One account. Local opportunities.</h1><p>Book trusted professionals or grow your service business with verified customers.</p></div><small>© 2026 SkillConnect</small></aside>
-<section class="auth-main"><div class="auth-card"><h2>Create account</h2><p class="muted">Choose how you want to use SkillConnect</p><form id="registerForm"><input type="hidden" name="role" value="Customer"><div class="role-picker"><div class="role-option selected" data-role="Customer"><i data-lucide="shopping-bag"></i><div><strong>Customer</strong><small class="muted">Book services</small></div></div><div class="role-option" data-role="Service Provider"><i data-lucide="briefcase-business"></i><div><strong>Provider</strong><small class="muted">Offer services</small></div></div></div><div class="form-grid"><div class="field full"><label>Full name</label><input name="name" required></div><div class="field full"><label>Email address</label><input name="email" type="email" required></div><div class="field"><label>Password</label><input name="password" type="password" minlength="6" required></div><div class="field"><label>Confirm password</label><input name="confirm" type="password" minlength="6" required></div><div class="field full"><label><input type="checkbox" required> I agree to the terms and privacy policy</label></div><button class="btn btn-primary full" type="submit">Create account</button></div></form><div class="auth-divider"><span>or</span></div><button class="btn btn-google full" id="googleRegister" type="button"><span class="google-mark" aria-hidden="true">G</span>Continue with Google</button><p style="text-align:center">Already have an account? <a href="login.html" style="color:var(--royal);font-weight:800">Sign in</a></p></div></section></main>
-<script type="module" src="js/auth.js"></script></body></html>
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Create account | SkillConnect</title>
+  <link rel="stylesheet" href="css/global.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/auth.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<main class="auth-page auth-register">
+  <aside class="auth-aside">
+    <a class="brand" style="color:white" href="index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</a>
+    <div>
+      <h1>One account. Local opportunities.</h1>
+      <p>Book trusted professionals or grow your service business with verified customers.</p>
+    </div>
+    <small>© 2026 SkillConnect</small>
+  </aside>
+  <section class="auth-main">
+    <div class="auth-card">
+      <a class="brand" style="margin-bottom:20px" href="index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span>SkillConnect</a>
+      <h2>Create account</h2>
+      <p class="muted">Choose how you want to use SkillConnect</p>
+      <form id="registerForm">
+        <input type="hidden" name="role" value="Customer">
+        <div class="role-picker">
+          <div class="role-option selected" data-role="Customer"><i data-lucide="shopping-bag"></i><div><strong>Customer</strong><small class="muted">Book services</small></div></div>
+          <div class="role-option" data-role="Service Provider"><i data-lucide="briefcase-business"></i><div><strong>Provider</strong><small class="muted">Offer services</small></div></div>
+        </div>
+        <div class="form-grid">
+          <div class="field full"><label>Full name</label><input name="name" required></div>
+          <div class="field full"><label>Email address</label><input name="email" type="email" required></div>
+          <div class="field"><label>Password</label><input name="password" type="password" minlength="6" required></div>
+          <div class="field"><label>Confirm password</label><input name="confirm" type="password" minlength="6" required></div>
+          <div class="field full"><label><input type="checkbox" required> I agree to the terms and privacy policy</label></div>
+          <button class="btn btn-primary full" type="submit">Create account</button>
+        </div>
+      </form>
+      <div class="auth-divider"><span>or</span></div>
+      <button class="btn btn-google full" id="googleRegister" type="button"><span class="google-mark" aria-hidden="true">G</span>Continue with Google</button>
+      <p style="text-align:center">Already have an account? <a href="login.html" style="color:var(--royal);font-weight:800">Sign in</a></p>
+    </div>
+  </section>
+</main>
+<script type="module" src="js/auth.js"></script>
+</body>
+</html>

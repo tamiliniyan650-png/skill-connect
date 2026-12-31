@@ -15,6 +15,79 @@
 .btn-google:hover { background:#102744; }
 .google-mark { font-weight:800; font-size:19px; color:#4285F4; line-height:1; }
 
+.auth-page.auth-login,
+.auth-page.auth-register {
+  position:relative;
+  isolation:isolate;
+  min-height:100vh;
+  min-height:100svh;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  padding:clamp(20px,4vw,64px);
+  overflow-x:hidden;
+  background-color:var(--forest-deep);
+  background-repeat:no-repeat;
+  background-size:cover;
+}
+html body:not(.cinematic-home) .auth-page.auth-login,
+html body:not(.cinematic-home) .auth-page.auth-register { background-color:var(--forest-deep); background-repeat:no-repeat; background-size:cover; }
+html body:not(.cinematic-home) .auth-page.auth-login { background-image:linear-gradient(90deg,rgba(9,28,20,.04),rgba(9,28,20,.16) 52%,rgba(9,28,20,.44)),url("../images/login.png.png"); background-position:center center; }
+html body:not(.cinematic-home) .auth-page.auth-register { background-image:linear-gradient(90deg,rgba(9,28,20,.04),rgba(9,28,20,.16) 52%,rgba(9,28,20,.44)),url("../images/signup.png.png"); background-position:center center; }
+.auth-page.auth-login .auth-aside,
+.auth-page.auth-register .auth-aside { display:none; }
+.auth-page.auth-login .auth-main,
+.auth-page.auth-register .auth-main { width:min(100%,460px); min-height:0; margin:0; padding:0; }
+.auth-page.auth-register .auth-main { width:min(100%,540px); }
+.auth-page.auth-login .auth-card,
+.auth-page.auth-register .auth-card {
+  width:100%;
+  border-color:rgba(255,252,246,.8);
+  background:rgba(250,247,239,.95);
+  color:var(--forest-deep);
+  box-shadow:0 24px 80px rgba(5,20,14,.38);
+  backdrop-filter:blur(18px);
+}
+.auth-page.auth-login .auth-card h2,
+.auth-page.auth-register .auth-card h2 { color:var(--forest-deep); }
+.auth-page.auth-login .auth-card .brand,
+.auth-page.auth-register .auth-card .brand { color:var(--forest); }
+.auth-page.auth-login .auth-card .brand-mark,
+.auth-page.auth-register .auth-card .brand-mark { background:linear-gradient(135deg,var(--copper),var(--forest)); box-shadow:0 6px 18px rgba(23,59,46,.18); }
+.auth-page.auth-login .auth-card .muted,
+.auth-page.auth-register .auth-card .muted { color:#667267; }
+.auth-page.auth-login .field label,
+.auth-page.auth-register .field label { color:var(--forest); }
+.auth-page.auth-login .field input,
+.auth-page.auth-register .field input { border-color:rgba(91,73,48,.25); background:rgba(255,252,246,.9); color:var(--forest-deep); }
+.auth-page.auth-login .field input::placeholder,
+.auth-page.auth-register .field input::placeholder { color:#7b8177; }
+.auth-page.auth-login .field input:focus,
+.auth-page.auth-register .field input:focus { border-color:var(--copper); box-shadow:0 0 0 3px rgba(168,94,56,.14); }
+.auth-page.auth-login .role-option,
+.auth-page.auth-register .role-option { border-color:rgba(91,73,48,.22); background:rgba(255,252,246,.82); color:var(--forest); }
+.auth-page.auth-login .role-option.selected,
+.auth-page.auth-register .role-option.selected { border-color:var(--copper); background:rgba(168,94,56,.1); box-shadow:0 0 18px rgba(168,94,56,.1); }
+.auth-page.auth-login .btn-primary,
+.auth-page.auth-register .btn-primary { background:linear-gradient(115deg,var(--copper),#8E492D 58%,var(--forest)); box-shadow:0 8px 24px rgba(110,65,39,.22); }
+.auth-page.auth-login .btn-google,
+.auth-page.auth-register .btn-google { border-color:rgba(91,73,48,.22); background:rgba(255,252,246,.85); color:var(--forest); }
+.auth-page.auth-login .btn-google:hover,
+.auth-page.auth-register .btn-google:hover { background:var(--cream); }
+.auth-page.auth-login .auth-divider,
+.auth-page.auth-register .auth-divider { color:#667267; }
+.auth-page.auth-login .auth-divider::before,
+.auth-page.auth-login .auth-divider::after,
+.auth-page.auth-register .auth-divider::before,
+.auth-page.auth-register .auth-divider::after { background:rgba(91,73,48,.2); }
+
+@media (max-width:720px) {
+  .auth-page.auth-login,
+  .auth-page.auth-register { align-items:flex-start; justify-content:center; padding:20px 14px; }
+  html body:not(.cinematic-home) .auth-page.auth-login { background-position:34% center; }
+  html body:not(.cinematic-home) .auth-page.auth-register { background-position:32% center; }
+}
+
 @media (max-width:720px) {
   .auth-card { padding:26px 20px; }
 }
