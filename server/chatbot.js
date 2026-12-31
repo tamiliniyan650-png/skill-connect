@@ -58,9 +58,9 @@ const adminKnowledge = [
   {
     id: "admin-modules",
     title: "Other admin modules",
-    aliases: ["subscription plans", "manage subscriptions", "featured listings packages", "manage featured listings", "platform reports", "manage reports", "admin dashboard pages", "நிர்வாக dashboard"],
-    answer: "The dashboard sidebar also links to Overview (admin/dashboard.html), Subscriptions (admin/subscriptions.html), Featured Listings (admin/featured-listings.html), and Reports (admin/reports.html). These modules manage platform summaries, provider plans, featured packages/requests and reports respectively.",
-    answerTamil: "Dashboard sidebar-ல் Overview (admin/dashboard.html), Subscriptions (admin/subscriptions.html), Featured Listings (admin/featured-listings.html), Reports (admin/reports.html) உள்ளன. இவை platform summary, provider plans, featured packages/requests மற்றும் reports-ஐ நிர்வகிக்கின்றன."
+    aliases: ["subscription plans", "manage subscriptions", "platform reports", "manage reports", "admin dashboard pages", "நிர்வாக dashboard"],
+    answer: "The dashboard sidebar also links to Overview (admin/dashboard.html), Subscriptions (admin/subscriptions.html), and Reports (admin/reports.html). These modules manage platform summaries, provider plans, and reports respectively.",
+    answerTamil: "Dashboard sidebar-ல் Overview (admin/dashboard.html), Subscriptions (admin/subscriptions.html), Reports (admin/reports.html) உள்ளன. இவை platform summary, provider plans மற்றும் reports-ஐ நிர்வகிக்கின்றன."
   }
 ];
 

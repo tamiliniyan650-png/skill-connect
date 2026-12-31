@@ -125,7 +125,7 @@ After completing end-to-end testing, replace `RAZORPAY_KEY_ID` and `RAZORPAY_KEY
 
 ## Database collections
 
-`users`, `providers`, `verificationRequests`, `verificationReviews`, `providerGallery`, `categories`, `services` (legacy, read-only), `bookings`, `bookingSlots`, `quotations`, `paymentOrders` (server-only), `quotationPaymentOrders` (server-only), `quotationPayments` (server-only), `reviews`, `availability`, `conversations`, `subscriptionPlans`, `subscriptions`, `transactions`, `commissions`, `providerPayoutSettings` (provider-private), `payouts` (server-managed), `providerPayoutLocks` (server-only), `payoutTransactionReferences` (server-only), `featuredListings`, `complaints`, `notifications`, and `adminLogs`.
+`users`, `providers`, `verificationRequests`, `verificationReviews`, `providerGallery`, `categories`, `services` (legacy, read-only), `bookings`, `bookingSlots`, `quotations`, `paymentOrders` (server-only), `quotationPaymentOrders` (server-only), `quotationPayments` (server-only), `reviews`, `availability`, `conversations`, `subscriptionPlans`, `subscriptions`, `transactions`, `commissions`, `providerPayoutSettings` (provider-private), `payouts` (server-managed), `providerPayoutLocks` (server-only), `payoutTransactionReferences` (server-only), `complaints`, `notifications`, and `adminLogs`.
 
 ## Payment and payout notes
 

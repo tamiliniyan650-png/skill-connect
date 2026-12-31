@@ -5,14 +5,11 @@ import {
   doc,
   getDoc,
   getDocs,
-  limit,
   query,
-  Timestamp,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
-  orderBy,
   where
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -97,33 +94,6 @@ export async function listApprovedProviders() {
   );
   const result = await getDocs(approvedQuery);
   return result.docs.map(normalizePublicProvider);
-}
-
-export async function listFeaturedProviders() {
-  requireDb();
-  const [listings, providers] = await Promise.all([
-    getDocs(query(
-      collection(db, "featuredListings"),
-      where("status", "==", "ACTIVE"),
-      where("expiresAt", ">", Timestamp.now()),
-      orderBy("expiresAt", "asc"),
-      limit(100)
-    )),
-    listApprovedProviders()
-  ]);
-  const providersById = new Map(providers.map(provider => [provider.uid, provider]));
-  const now = Date.now();
-  return listings.docs.flatMap(snapshot => {
-    const listing = snapshot.data();
-    const provider = providersById.get(listing.providerId);
-    if (!provider || listing.expiresAt?.toMillis?.() <= now) return [];
-    return [{
-      ...provider,
-      featuredPackageName: String(listing.packageName || ""),
-      featuredPrice: Number(listing.amount || 0),
-      featuredExpiresAt: listing.expiresAt
-    }];
-  });
 }
 
 export function providerImageUrl(provider) {

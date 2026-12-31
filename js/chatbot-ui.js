@@ -40,8 +40,8 @@ const adminRouteHints = [
   "transaction ledger", "refund online payment", "manage commissions", "commission ledger",
   "provider payouts", "process payouts", "manage payouts", "view payouts",
   "manage users", "user management",
-  "manage complaints", "complaint management", "subscription plans", "featured listings",
-  "manage subscriptions", "manage featured", "manage reports",
+  "manage complaints", "complaint management", "subscription plans",
+  "manage subscriptions", "manage reports",
   "platform reports", "admin dashboard", "வகைகளை நிர்வகிக்க", "நிர்வாகி booking",
   "நிர்வாகி பரிவர்த்தனை", "நிர்வாகி payout"
 ];

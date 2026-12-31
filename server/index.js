@@ -430,6 +430,9 @@ export async function verifyModulePayment(request) {
       && paymentSnapshot.data().razorpayPaymentId === paymentId) {
       return { alreadyPaid: true, amountPaise: order.amountPaise };
     }
+    if (order.type !== "SUBSCRIPTION") {
+      throw new ApiError("failed-precondition", "This payment type is no longer supported.");
+    }
     if (order.status === "VERIFYING") {
       throw new ApiError("aborted", "Payment verification is already in progress. Please wait.");
     }
@@ -477,21 +480,14 @@ export async function verifyModulePayment(request) {
 
   const order = claim.order;
   const subscriptionRef = db.doc(`subscriptions/SUB_${purchaseId}`);
-  const featureRequestRef = order.type === "FEATURED"
-    ? db.doc(`featuredRequests/${order.resourceId}`) : null;
-  const listingRef = order.type === "FEATURED"
-    ? db.doc(`featuredListings/${userId}`) : null;
-  const activeSubscriptionsQuery = order.type === "SUBSCRIPTION"
-    ? db.collection("subscriptions").where("userId", "==", userId) : null;
+  const activeSubscriptionsQuery = db.collection("subscriptions").where("userId", "==", userId);
   await db.runTransaction(async transaction => {
-    const reads = [
+    const [orderSnapshot, paymentSnapshot, subscriptionsSnapshot] = await Promise.all([
       transaction.get(orderRef),
       transaction.get(transactionRef),
-      ...(order.type === "SUBSCRIPTION"
-        ? [transaction.get(subscriptionRef), transaction.get(activeSubscriptionsQuery)]
-        : [transaction.get(featureRequestRef), transaction.get(listingRef)])
-    ];
-    const [orderSnapshot, paymentSnapshot, resourceSnapshot, relatedSnapshot] = await Promise.all(reads);
+      transaction.get(subscriptionRef),
+      transaction.get(activeSubscriptionsQuery)
+    ]);
     if (!orderSnapshot.exists || orderSnapshot.data().status !== "VERIFYING"
       || orderSnapshot.data().verificationPaymentId !== paymentId) {
       throw new ApiError("aborted", "The payment order changed before verification completed.");
@@ -502,64 +498,26 @@ export async function verifyModulePayment(request) {
     if (capturedPayment.amount !== order.amountPaise) {
       throw new ApiError("failed-precondition", "The captured payment amount does not match the order.");
     }
-    if (order.type === "SUBSCRIPTION") {
-      resourceSnapshot.docs
-        .filter(item => item.data().status === "ACTIVE" && item.id !== subscriptionRef.id)
-        .forEach(item => transaction.update(item.ref, {
-          status: "SUPERSEDED",
-          updatedAt: FieldValue.serverTimestamp()
-        }));
-      transaction.create(subscriptionRef, {
-        userId,
-        planId: order.resourceId,
-        planName: order.label,
-        amount: order.amount,
-        paymentMethod: "Online",
-        paymentId,
-        purchaseId,
-        status: "ACTIVE",
-        startAt: now,
-        expiresAt,
-        createdAt: FieldValue.serverTimestamp(),
+    subscriptionsSnapshot.docs
+      .filter(item => item.data().status === "ACTIVE" && item.id !== subscriptionRef.id)
+      .forEach(item => transaction.update(item.ref, {
+        status: "SUPERSEDED",
         updatedAt: FieldValue.serverTimestamp()
-      });
-    } else {
-      const featureRequest = resourceSnapshot;
-      const listing = relatedSnapshot;
-      if (!featureRequest.exists || featureRequest.data().providerId !== userId
-        || featureRequest.data().status !== "PAYMENT_PENDING"
-        || featureRequest.data().approvalStatus !== "APPROVED"
-        || featureRequest.data().paymentStatus !== "PENDING"
-        || featureRequest.data().purchaseId !== purchaseId
-        || !listing.exists
-        || listing.data().status !== "PAYMENT_PENDING"
-        || listing.data().purchaseId !== purchaseId) {
-        throw new ApiError("failed-precondition", "The featured request is no longer available for activation.");
-      }
-      transaction.set(listingRef, {
-        providerId: userId,
-        providerName: order.providerName,
-        requestId: order.resourceId,
-        packageName: order.label,
-        amount: order.amount,
-        paymentStatus: "PAID",
-        approvalStatus: "APPROVED",
-        status: "ACTIVE",
-        purchaseId,
-        startAt: now,
-        expiresAt,
-        updatedAt: FieldValue.serverTimestamp()
-      });
-      transaction.update(featureRequestRef, {
-        status: "ACTIVE",
-        approvalStatus: "APPROVED",
-        paymentStatus: "PAID",
-        purchaseId,
-        activatedAt: FieldValue.serverTimestamp(),
-        expiresAt,
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    }
+      }));
+    transaction.create(subscriptionRef, {
+      userId,
+      planId: order.resourceId,
+      planName: order.label,
+      amount: order.amount,
+      paymentMethod: "Online",
+      paymentId,
+      purchaseId,
+      status: "ACTIVE",
+      startAt: now,
+      expiresAt,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
     transaction.create(transactionRef, {
       type: order.type,
       resourceId: order.resourceId,
@@ -2548,13 +2506,9 @@ async function expireActiveRecords(collectionName) {
 }
 
 async function expireTimedRecords() {
-  const [subscriptions, listings, requests] = await Promise.all([
-    expireActiveRecords("subscriptions"),
-    expireActiveRecords("featuredListings"),
-    expireActiveRecords("featuredRequests")
-  ]);
-  if (subscriptions || listings || requests) {
-    console.info("Expired timed SkillConnect records:", { subscriptions, listings, requests });
+  const subscriptions = await expireActiveRecords("subscriptions");
+  if (subscriptions) {
+    console.info("Expired timed SkillConnect records:", { subscriptions });
   }
 }
 
@@ -2703,11 +2657,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === serverFile) {
       process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? "credentials loaded" : "credentials missing"
     );
     expireTimedRecords().catch(error => {
-      console.error("Could not run the initial subscription and featured expiry sweep:", errorText(error));
+      console.error("Could not run the initial subscription expiry sweep:", errorText(error));
     });
     const expiryTimer = setInterval(() => {
       expireTimedRecords().catch(error => {
-        console.error("Could not expire subscriptions and featured listings:", errorText(error));
+        console.error("Could not expire subscriptions:", errorText(error));
       });
     }, 60 * 60 * 1000);
     expiryTimer.unref();

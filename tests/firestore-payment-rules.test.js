@@ -409,65 +409,10 @@ test("cash booking and its pending collection ledger remain customer-created", a
   await assertSucceeds(batch.commit());
 });
 
-test("featured requests and listing activation are restricted to trusted admin writes", async () => {
+test("removed featured listing collections are inaccessible to customers and providers", async () => {
   const fixture = await seedRecords();
-  const adminId = `featured-admin-${fixtureNumber}`;
-  const requestId = `featured-request-${fixtureNumber}`;
-  await testEnvironment.withSecurityRulesDisabled(async context => {
-    const db = context.firestore();
-    await Promise.all([
-      setDoc(doc(db, "users", fixture.providerId), { role: "Service Provider" }),
-      setDoc(doc(db, "users", adminId), { role: "admin" })
-    ]);
-  });
-
-  const request = {
-    providerId: fixture.providerId,
-    providerName: "Test Provider",
-    packageId: "FEATURED-30",
-    packageName: "Featured for 30 days",
-    price: 250,
-    durationDays: 30,
-    status: "PENDING",
-    approvalStatus: "PENDING",
-    paymentStatus: "UNPAID",
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  };
-  await assertFails(setDoc(doc(fixture.providerDb, "featuredRequests", requestId), request));
-
-  const adminDb = testEnvironment.authenticatedContext(adminId).firestore();
-  await assertSucceeds(setDoc(doc(adminDb, "featuredRequests", requestId), request));
-  await assertSucceeds(getDoc(doc(fixture.providerDb, "featuredRequests", requestId)));
-  await assertFails(getDoc(doc(fixture.customerDb, "featuredRequests", requestId)));
-  await assertFails(updateDoc(doc(fixture.providerDb, "featuredRequests", requestId), {
-    status: "ACTIVE",
-    paymentStatus: "PAID",
-    updatedAt: serverTimestamp()
-  }));
-
-  const listing = {
-    providerId: fixture.providerId,
-    providerName: "Test Provider",
-    requestId,
-    packageName: "Featured for 30 days",
-    amount: 250,
-    paymentStatus: "PAID",
-    approvalStatus: "APPROVED",
-    status: "ACTIVE",
-    startAt: Timestamp.now(),
-    expiresAt: Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000)
-  };
-  await assertFails(setDoc(doc(fixture.providerDb, "featuredListings", fixture.providerId), listing));
-  await assertFails(setDoc(doc(adminDb, "featuredListings", fixture.providerId), listing));
-  await testEnvironment.withSecurityRulesDisabled(async context => {
-    await setDoc(doc(context.firestore(), "featuredListings", fixture.providerId), listing);
-  });
-  await assertSucceeds(getDoc(doc(fixture.customerDb, "featuredListings", fixture.providerId)));
-  const activeListings = query(
-    collection(fixture.customerDb, "featuredListings"),
-    where("status", "==", "ACTIVE"),
-    where("expiresAt", ">", Timestamp.now())
-  );
-  assert.equal((await assertSucceeds(getDocs(activeListings))).size, 1);
+  for (const collectionName of ["featuredPackages", "featuredRequests", "featuredListings"]) {
+    await assertFails(getDocs(collection(fixture.customerDb, collectionName)));
+    await assertFails(getDocs(collection(fixture.providerDb, collectionName)));
+  }
 });

@@ -1618,23 +1618,6 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    match /featuredPackages/{id} {
-      allow read: if admin() || resource.data.active == true;
-      allow write: if admin();
-    }
-
-    match /featuredRequests/{id} {
-      allow read: if admin() || (signedIn() && resource.data.providerId == request.auth.uid);
-      allow create, update, delete: if admin();
-    }
-
-    match /featuredListings/{id} {
-      allow read: if admin()
-        || (signedIn() && resource.data.providerId == request.auth.uid)
-        || resource.data.status == 'ACTIVE';
-      allow write: if false;
-    }
-
     match /complaints/{id} {
       allow create: if signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
