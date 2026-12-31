@@ -85,15 +85,23 @@ function normalizePublicProvider(snapshot) {
   };
 }
 
-export async function listApprovedProviders() {
+async function listProvidersByApproval(activeOnly) {
   requireDb();
-  const approvedQuery = query(
-    collection(db, "providers"),
+  const constraints = [
     where("approvalStatus", "==", "approved"),
-    where("verificationStatus", "==", "verified")
-  );
-  const result = await getDocs(approvedQuery);
+    where("verificationStatus", "==", "verified"),
+  ];
+  if (activeOnly) constraints.push(where("active", "==", true));
+  const result = await getDocs(query(collection(db, "providers"), ...constraints));
   return result.docs.map(normalizePublicProvider);
+}
+
+export function listApprovedProviders() {
+  return listProvidersByApproval(false);
+}
+
+export function listActiveApprovedProviders() {
+  return listProvidersByApproval(true);
 }
 
 export function providerImageUrl(provider) {

@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Explore professionals</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a class="active" href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Explore professionals</strong><div><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></div></header><section class="dashboard-content"><h1 style="margin:0;color:var(--navy)">Find the right expert</h1><p class="muted">Book a visit directly. Providers inspect your request and send a quotation before payment.</p><div class="filter-bar"><input class="input" id="query" placeholder="Search provider, skill, or work area"><input class="input" id="location" placeholder="Location"><select class="input" id="category"><option value="">All provider categories</option></select><select class="input" id="rating"><option value="">Any rating</option><option value="4">4★ and above</option><option value="4.5">4.5★ and above</option></select><select class="input" id="sort"><option value="">Recommended</option><option value="rating">Top rated</option></select></div><div class="grid grid-4" id="providerGrid"></div></section></main></div>
+<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Explore professionals</title><link rel="stylesheet" href="../css/global.css"><link rel="stylesheet" href="../css/components.css"><link rel="stylesheet" href="../css/responsive.css"><script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script></head><body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html"><span class="brand-mark"><i data-lucide="handshake"></i></span><span>SkillConnect</span></a><nav class="sidebar-nav"><a href="dashboard.html"><i data-lucide="layout-dashboard"></i><span>Overview</span></a><a class="active" href="explore.html"><i data-lucide="compass"></i><span>Explore</span></a><a href="bookings.html"><i data-lucide="calendar-days"></i><span>My bookings</span></a><a href="chat.html"><i data-lucide="messages-square"></i><span>Messages</span></a><a href="wishlist.html"><i data-lucide="heart"></i><span>Wishlist</span></a><a href="notifications.html"><i data-lucide="bell"></i><span>Notifications</span></a><a href="profile.html"><i data-lucide="user"></i><span>Profile</span></a></nav></aside><main class="dashboard-main"><header class="topbar"><button class="icon-button" data-menu><i data-lucide="menu"></i></button><strong>Explore professionals</strong><div><a class="icon-button notification-bell" data-notification-bell href="notifications.html" aria-label="Notifications"><i data-lucide="bell"></i><span class="notification-badge" data-notification-badge hidden>0</span></a><button class="icon-button" data-signout><i data-lucide="log-out"></i></button></div></header><section class="dashboard-content"><h1 style="margin:0;color:var(--navy)">Find the right expert</h1><p class="muted">Book a visit directly. Providers inspect your request and send a quotation before payment.</p><div class="filter-bar"><input class="input" id="query" placeholder="Search provider, skill, or work area" aria-label="Search provider, skill, or work area"><input class="input" id="location" placeholder="Location" aria-label="Location"><select class="input" id="category" aria-label="Filter by category"><option value="">All provider categories</option></select><select class="input" id="rating" aria-label="Filter by rating"><option value="">Any rating</option><option value="4">4★ and above</option><option value="4.5">4.5★ and above</option></select><select class="input" id="sort" aria-label="Sort providers"><option value="">Recommended</option><option value="rating">Top rated</option></select></div><section aria-labelledby="categoryHeading"><h2 class="section-title" id="categoryHeading" style="font-size:22px;margin-top:24px">Browse by category</h2><div class="grid grid-4" id="categoryGrid" style="margin:16px 0 24px"></div></section><div class="grid grid-4" id="providerGrid"></div></section></main></div>
 <script type="module">
 import { initShell, refreshIcons } from "../js/app.js";
 import { requireAuth } from "../js/guards.js";
@@ -8,6 +8,11 @@ requireAuth(["Customer"]);
 initShell("Customer");
 const params = new URLSearchParams(location.search);
 const categorySelect = document.getElementById("category");
+const categoryGrid = document.getElementById("categoryGrid");
+const categoryIcons = [
+  "zap", "droplets", "hammer", "sparkles", "graduation-cap", "camera",
+  "wrench", "paintbrush", "pen-tool", "calendar-days", "snowflake", "heart"
+];
 const ids = ["query", "location", "category", "rating", "sort"];
 for (const id of ids) document.getElementById(id).value = params.get(id) || document.getElementById(id).value || "";
 let request = 0;
@@ -15,9 +20,9 @@ async function render() {
   const current = ++request;
   const filters = Object.fromEntries(ids.map(id => [id, document.getElementById(id).value]));
   const grid = document.getElementById("providerGrid");
-  grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Loading approved professionals...</div>';
+  grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1" role="status" aria-live="polite">Loading available providers...</div>';
   try {
-    const list = await getProviders(filters);
+    const list = await getProviders(filters, { activeOnly: true });
     if (current !== request) return;
     grid.innerHTML = list.length
       ? list.map(providerCard).join("")
@@ -35,23 +40,25 @@ async function render() {
 }
 watchCategories(categories => {
 
-  const selected = params.get("category") || categorySelect.value || "";
+  const selected = categorySelect.value || params.get("category") || "";
+  const activeCategories = categories.filter(category => category.active === true);
 
   categorySelect.innerHTML =
     '<option value="">All categories</option>';
 
-  categories
-    .filter(category => category.active === true)
-    .forEach(category => {
-      categorySelect.add(
-        new Option(category.name, category.name)
-      );
-    });
+  activeCategories.forEach(category => categorySelect.add(new Option(category.name, category.name)));
 
   const selectedOption = [...categorySelect.options].find(option =>
     normalizeCategory(option.value) === normalizeCategory(selected)
   );
   categorySelect.value = selectedOption?.value || "";
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  categoryGrid.innerHTML = activeCategories.length
+    ? activeCategories.map((category, index) => `<a class="card category-card" href="explore.html?category=${encodeURIComponent(category.name)}" aria-label="Explore ${esc(category.name)} providers"><span class="category-icon"><i data-lucide="${categoryIcons[index % categoryIcons.length]}"></i></span><strong>${esc(category.name)}</strong></a>`).join("")
+    : '<div class="empty-state" style="grid-column:1/-1">No categories are available right now.</div>';
+  refreshIcons();
 
   // IMPORTANT: Reload providers after categories load.
   render();
@@ -62,6 +69,8 @@ watchCategories(categories => {
 
   categorySelect.innerHTML =
     '<option value="">Categories unavailable</option>';
+  categoryGrid.innerHTML =
+    '<div class="empty-state" style="grid-column:1/-1">Categories could not be loaded. You can still search all available providers.</div>';
 
 });
 document.querySelectorAll(".filter-bar input,.filter-bar select").forEach(element =>

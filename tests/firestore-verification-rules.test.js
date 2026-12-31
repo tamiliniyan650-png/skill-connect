@@ -6,12 +6,16 @@ import {
   initializeTestEnvironment
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   doc,
+  getDocs,
+  query,
   getDoc,
   runTransaction,
   serverTimestamp,
   setDoc,
-  Timestamp
+  Timestamp,
+  where
 } from "firebase/firestore";
 
 const projectId = "demo-skillconnect-review";
@@ -216,6 +220,33 @@ for (const [label, status, remarks] of reviewActions) {
 test("non-admin cannot perform a provider verification review", async () => {
   const db = testEnvironment.authenticatedContext("unprivileged-user").firestore();
   await assertFails(applyReview(db, fixture, "under_review"));
+});
+
+test("customers can query only active, approved and verified providers", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, "providers", "active-approved-provider"), {
+        approvalStatus: "approved",
+        verificationStatus: "verified",
+        active: true
+      }),
+      setDoc(doc(db, "providers", "inactive-approved-provider"), {
+        approvalStatus: "approved",
+        verificationStatus: "verified",
+        active: false
+      })
+    ]);
+  });
+
+  const db = testEnvironment.authenticatedContext("customer").firestore();
+  const result = await getDocs(query(
+    collection(db, "providers"),
+    where("approvalStatus", "==", "approved"),
+    where("verificationStatus", "==", "verified"),
+    where("active", "==", true)
+  ));
+  assert.deepEqual(result.docs.map(provider => provider.id), ["active-approved-provider"]);
 });
 
 test("admin role on a different UID does not grant reviewer access", async () => {

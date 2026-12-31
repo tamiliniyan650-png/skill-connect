@@ -1,5 +1,6 @@
 
 import {
+  listActiveApprovedProviders,
   listApprovedProviders,
   providerImageUrl
 } from "./providers.js";
@@ -13,8 +14,10 @@ export function normalizeCategory(value = "") {
     .replace(/\s+/g, " ");
 }
 
-export async function getProviders(filters = {}) {
-  const providers = await listApprovedProviders();
+export async function getProviders(filters = {}, { activeOnly = false } = {}) {
+  const providers = activeOnly
+    ? await listActiveApprovedProviders()
+    : await listApprovedProviders();
 
   let results = providers;
 
@@ -94,9 +97,10 @@ export function providerCard(p) {
   const profilePage = location.pathname.toLowerCase().includes("/customer/")
     ? "provider-details.html"
     : "customer/provider-details.html";
+  const profileUrl = `${profilePage}?id=${encodeURIComponent(p.uid)}`;
 
   return `
-    <article class="card provider-card">
+    <a class="card provider-card" href="${esc(profileUrl)}">
       <img class="provider-cover" src="${esc(image)}" alt="${esc(p.name)}">
 
       <div class="card-body">
@@ -129,13 +133,10 @@ export function providerCard(p) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;align-items:center;margin-top:16px">
-          <a class="btn btn-sm btn-primary"
-             href="${profilePage}?id=${encodeURIComponent(p.uid)}">
-            Book provider
-          </a>
+          <span class="btn btn-sm btn-primary">Book provider</span>
         </div>
       </div>
-    </article>
+    </a>
   `;
 }
 
